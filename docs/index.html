@@ -68,6 +68,7 @@ footer{padding:28px 0 48px;color:var(--muted);font-size:14px}
 body.zh [data-l="zh"]{display:revert}
 body.zh [data-l="en"]{display:none}
 @media (max-width:560px){h1{font-size:32px}.lead{font-size:17px}.row{grid-template-columns:80px 1fr 54px}.lang{float:none;margin-bottom:12px}}
+.fill.cut{background-image:linear-gradient(105deg,transparent calc(100% - 22px),var(--card) calc(100% - 22px),var(--card) calc(100% - 16px),transparent calc(100% - 16px))}
 </style>
 </head>
 <body>
@@ -124,11 +125,11 @@ esttab m_first m_second</pre>
 
 <section>
   <h2 data-l="en">Speed</h2><h2 data-l="zh">速度</h2>
-  <p class="note" data-l="en">Simulated data, <code>cluster(firm)</code>, <code>tolerance(1e-10)</code>, seconds; one Windows machine, fereg 0.6.8, 14 threads. All bars share one scale; the ivfereg bar is split into absorbing the fixed effects and the ivreg2 step.</p>
-  <p class="note" data-l="zh">模拟数据，<code>cluster(firm)</code>、<code>tolerance(1e-10)</code>，单位秒；同一台 Windows 电脑，fereg 0.6.8、14 线程。所有条形使用同一刻度；ivfereg 的条分为吸收固定效应与 ivreg2 估计两段。</p>
+  <p class="note" data-l="en">Simulated data, <code>cluster(firm)</code>, <code>tolerance(1e-10)</code>, seconds; one Windows machine, fereg 0.6.8, 14 threads. All bars share one scale (bars beyond 120 s are drawn broken); the ivfereg bar is split into absorbing the fixed effects and the ivreg2 step. The first three designs assign firms at random, so the fixed effects are easy to absorb; the last is a hard case: 500k workers over 10 years who move to a random one of 50k firms with probability 0.1 a year (reghdfe needs 38 iterations instead of 5).</p>
+  <p class="note" data-l="zh">模拟数据，<code>cluster(firm)</code>、<code>tolerance(1e-10)</code>，单位秒；同一台 Windows 电脑，fereg 0.6.8、14 线程。所有条形使用同一刻度（超过 120 秒的条形截断显示）；ivfereg 的条分为吸收固定效应与 ivreg2 估计两段。前三组的企业随机分配，固定效应容易吸收；最后一组是难算的情形：50 万名员工观测 10 年，每年以 0.1 的概率换到 5 万家企业中的随机一家（reghdfe 需迭代 38 次，而非 5 次）。</p>
   <div class="bars" id="bars"></div>
-  <p data-l="en" style="margin-top:20px"><code>ivfereg</code> is 3–5× faster than <code>ivreghdfe2</code> and on a par with <code>ivreghdfe</code>. At 3M observations absorbing the fixed effects takes 6.1 of 23.0 seconds; the rest is <code>ivreg2</code> computing the VCE and diagnostics, which <code>ivreghdfe</code> does as well. Best of two runs; timings vary by 10–20% between runs.</p>
-  <p data-l="zh" style="margin-top:20px"><code>ivfereg</code> 比 <code>ivreghdfe2</code> 快 3–5 倍，与 <code>ivreghdfe</code> 基本持平。300 万观测时吸收固定效应用 6.1 秒（共 23.0 秒），其余时间花在 <code>ivreg2</code> 计算 VCE 与诊断统计量上，这部分 <code>ivreghdfe</code> 同样要做。取两次运行的较快一次；前后两次耗时可相差 10–20%。</p>
+  <p data-l="en" style="margin-top:20px"><code>ivfereg</code> is 3–12× faster than <code>ivreghdfe2</code>. Against <code>ivreghdfe</code> it depends on the fixed effects: when they are easy to absorb the two are on a par, since most of the time is <code>ivreg2</code> computing the VCE and diagnostics, which <code>ivreghdfe</code> does as well (3M obs: absorbing 6.1 of 23.0 s). When they are hard, fereg's Rust solver pays off: on the worker–firm panel <code>ivfereg</code> takes 24.7 s against 72.1 s, 2.9× faster. Best of two runs; timings vary by 10–20% between runs.</p>
+  <p data-l="zh" style="margin-top:20px"><code>ivfereg</code> 比 <code>ivreghdfe2</code> 快 3–12 倍。与 <code>ivreghdfe</code> 相比取决于固定效应：容易吸收时两者基本持平，因为大部分时间花在 <code>ivreg2</code> 计算 VCE 与诊断统计量上，这部分 <code>ivreghdfe</code> 同样要做（300 万观测：吸收 6.1 秒，共 23.0 秒）；难吸收时 fereg 的 Rust 求解器优势明显，员工—企业面板上 <code>ivfereg</code> 用 24.7 秒，<code>ivreghdfe</code> 用 72.1 秒，快 2.9 倍。取两次运行的较快一次；前后两次耗时可相差 10–20%。</p>
 </section>
 
 <section>
@@ -160,12 +161,13 @@ esttab m_first m_second</pre>
 const data=[
  {en:"50k obs, 500 firms, absorb(firm year)",zh:"5 万观测、500 企业，absorb(firm year)",v:[["ivreg2",14.80],["ivreghdfe",0.32],["ivreghdfe2",1.18],["ivfereg",0.42]]},
  {en:"1M obs, 50k firms, absorb(firm year)",zh:"100 万观测、5 万企业，absorb(firm year)",v:[["ivreghdfe",5.29],["ivreghdfe2",20.09],["ivfereg",6.27]]},
- {en:"3M obs, 200k firms, absorb(firm year ind#year)",zh:"300 万观测、20 万企业，absorb(firm year ind#year)",v:[["ivreghdfe",23.39],["ivreghdfe2",108.97],["ivfereg",23.04]]}
+ {en:"3M obs, 200k firms, absorb(firm year ind#year)",zh:"300 万观测、20 万企业，absorb(firm year ind#year)",v:[["ivreghdfe",23.39],["ivreghdfe2",108.97],["ivfereg",23.04]]},
+ {en:"5M obs, worker–firm panel (hard case), absorb(worker firm year)",zh:"500 万观测、员工—企业面板（难吸收），absorb(worker firm year)",v:[["ivreghdfe",72.09],["ivreghdfe2",290.90],["ivfereg",24.70]]}
 ];
 // ivfereg split: [absorbing FE, ivreg2 estimation + diagnostics]
-const split={1:[1.60,4.67],2:[6.10,16.94]};
+const split={1:[1.60,4.67],2:[6.10,16.94],3:[6.65,18.05]};
 const box=document.getElementById("bars");
-const max=Math.max(...data.flatMap(g=>g.v.map(x=>x[1])));
+const max=120; // common scale; bars beyond it are drawn broken
 box.insertAdjacentHTML("beforebegin",`<div class="legend"><span><i class="sw fe"></i><span data-l="en">ivfereg: absorbing fixed effects (fereg)</span><span data-l="zh">ivfereg：吸收固定效应（fereg）</span></span><span><i class="sw us"></i><span data-l="en">ivfereg: ivreg2 estimation and diagnostics</span><span data-l="zh">ivfereg：ivreg2 估计与检验统计量</span></span><span><i class="sw"></i><span data-l="en">other commands, total</span><span data-l="zh">其他命令，总耗时</span></span></div>`);
 data.forEach((g,gi)=>{
   const d=document.createElement("div");d.className="bar-group";
@@ -176,7 +178,7 @@ data.forEach((g,gi)=>{
       const [a,b]=split[gi];
       bar=`<div class="fill fe" style="width:${(a/max*100).toFixed(2)}%" title="${a.toFixed(2)} s"></div><div class="fill us" style="width:${((t-a)/max*100).toFixed(2)}%" title="${(t-a).toFixed(2)} s"></div>`;
     }else{
-      bar=`<div class="fill${n==="ivfereg"?" us":""}" style="width:${(t/max*100).toFixed(2)}%"></div>`;
+      bar=`<div class="fill${n==="ivfereg"?" us":""}${t>max?" cut":""}" style="width:${Math.min(t/max*100,100).toFixed(2)}%"></div>`;
     }
     h+=`<div class="row"><code>${n}</code><div class="track">${bar}</div><span class="v">${t.toFixed(2)} s</span></div>`;
   }

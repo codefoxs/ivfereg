@@ -65,15 +65,23 @@ fereg 0.6.8 with 14 threads:
 | 50k obs, 500 firms, `absorb(firm year)` | 14.80 | 0.32 | 1.18 | 0.42 |
 | 1M obs, 50k firms, `absorb(firm year)` | – | 5.29 | 20.09 | 6.27 |
 | 3M obs, 200k firms, `absorb(firm year ind#year)` | – | 23.39 | 108.97 | **23.04** |
+| 5M obs, worker–firm panel, `absorb(worker firm year)` | – | 72.09 | 290.90 | **24.70** |
 
 Best of two runs (ivreghdfe2 one run; the ivreg2 column is from an earlier run).
+The first three designs assign firms at random, so the fixed effects are easy to
+absorb (reghdfe converges in 5 iterations at 1M obs). The last one is a hard case:
+500k workers observed for 10 years who move to a random one of 50k firms with
+probability 0.1 a year, so workers and firms are weakly connected and reghdfe needs
+38 iterations. All four commands give the same coefficient and standard error.
 Timings on this machine vary by 10–20% between runs.
 
-`ivfereg` is 3–5× faster than `ivreghdfe2` and on a par with `ivreghdfe`, while giving
-`ivreghdfe2`'s extra output (`_cons`, saved first stages). It is not faster than
-`ivreghdfe`: absorbing the fixed effects takes 6.1 s of the 23.0 s at 3M obs; the rest
-is spent inside `ivreg2` computing the VCE and the diagnostics, which `ivreghdfe` has
-to do as well. Since 0.2.1 the constant no longer needs a second `ivreg2` run, which
+`ivfereg` is 3–12× faster than `ivreghdfe2`, while giving the same extra output
+(`_cons`, saved first stages). Against `ivreghdfe` it depends on how hard the fixed
+effects are to absorb. When they are easy, the two are on a par: absorbing takes
+6.1 s of the 23.0 s at 3M obs, and the rest is spent inside `ivreg2` computing the VCE
+and the diagnostics, which `ivreghdfe` has to do as well. When they are hard, fereg's
+Rust solver pays off: on the worker–firm panel absorbing takes 6.7 s of 24.7 s, and
+`ivfereg` is 2.9× faster than `ivreghdfe` (72.1 s). Since 0.2.1 the constant no longer needs a second `ivreg2` run, which
 saves about 1 s at 1M obs (A/B in one session: 7.4–7.7 s → 6.3–6.8 s).
 
 ## How it works
