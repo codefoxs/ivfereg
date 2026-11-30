@@ -8,17 +8,17 @@
 <style>
 :root{
   --bg:#fbfaf7; --fg:#1d1f23; --muted:#5d636d; --line:#e3e0d8; --card:#ffffff;
-  --accent:#1f6f5c; --accent-soft:#e3f1ec; --code:#f3f1ec; --bad:#a3412f; --bar2:#b9b4a8;
+  --accent:#1f6f5c; --accent-soft:#e3f1ec; --code:#f3f1ec; --bad:#a3412f; --bar2:#b9b4a8; --fe:#e0a33a;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#15171a; --fg:#e7e5e0; --muted:#9aa0a8; --line:#2c3036; --card:#1c1f23;
-    --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a;
+    --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a; --fe:#d9a548;
   }
 }
 :root[data-theme="dark"]{
   --bg:#15171a; --fg:#e7e5e0; --muted:#9aa0a8; --line:#2c3036; --card:#1c1f23;
-  --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a;
+  --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a; --fe:#d9a548;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);
@@ -46,9 +46,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .bars{display:grid;gap:22px}
 .bar-group h3{font-size:15px;margin:0 0 8px;font-weight:600}
 .row{display:grid;grid-template-columns:96px 1fr 64px;gap:10px;align-items:center;font-size:14px;margin:4px 0}
-.track{height:16px;background:var(--code);border-radius:4px;overflow:hidden}
-.fill{height:100%;background:var(--bar2)}
+.track{height:16px;background:var(--code);border-radius:4px;overflow:hidden;display:flex}
+.fill{height:100%;background:var(--bar2);min-width:2px}
 .fill.us{background:var(--accent)}
+.fill.fe{background:var(--fe)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--muted);margin:0 0 16px}
+.legend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--bar2);margin-right:6px;vertical-align:-1px}
+.legend .sw.us{background:var(--accent)}.legend .sw.fe{background:var(--fe)}
 .row .v{text-align:right;font-variant-numeric:tabular-nums}
 ol{padding-left:22px}li{margin-bottom:8px}
 .note{color:var(--muted);font-size:14px}
@@ -112,8 +116,8 @@ esttab m_first m_second</pre>
 
 <section>
   <h2 data-l="en">Speed</h2><h2 data-l="zh">速度</h2>
-  <p class="note" data-l="en">Simulated data, <code>cluster(firm)</code>, <code>tolerance(1e-10)</code>, seconds; one Windows machine, fereg 0.6.8, 14 threads. Bars are scaled within each panel.</p>
-  <p class="note" data-l="zh">模拟数据，<code>cluster(firm)</code>、<code>tolerance(1e-10)</code>，单位秒；同一台 Windows 电脑，fereg 0.6.8、14 线程。每组内按最大值缩放。</p>
+  <p class="note" data-l="en">Simulated data, <code>cluster(firm)</code>, <code>tolerance(1e-10)</code>, seconds; one Windows machine, fereg 0.6.8, 14 threads. All bars share one scale; the ivfereg bar is split into absorbing the fixed effects and the ivreg2 step.</p>
+  <p class="note" data-l="zh">模拟数据，<code>cluster(firm)</code>、<code>tolerance(1e-10)</code>，单位秒；同一台 Windows 电脑，fereg 0.6.8、14 线程。所有条形使用同一刻度；ivfereg 的条分为吸收固定效应与 ivreg2 估计两段。</p>
   <div class="bars" id="bars"></div>
   <p data-l="en" style="margin-top:20px"><code>ivfereg</code> is 3–4× faster than <code>ivreghdfe2</code> and close to <code>ivreghdfe</code>. At 3M observations absorbing the fixed effects takes 5.4 of 22.6 seconds; the rest is <code>ivreg2</code> computing the VCE and diagnostics.</p>
   <p data-l="zh" style="margin-top:20px"><code>ivfereg</code> 比 <code>ivreghdfe2</code> 快 3–4 倍，与 <code>ivreghdfe</code> 接近。300 万观测时吸收固定效应只用 5.4 秒（共 22.6 秒），其余时间花在 <code>ivreg2</code> 计算 VCE 与诊断统计量上。</p>
@@ -150,16 +154,26 @@ const data=[
  {en:"1M obs, 50k firms, absorb(firm year)",zh:"100 万观测、5 万企业，absorb(firm year)",v:[["ivreghdfe",5.00],["ivreghdfe2",17.34],["ivfereg",6.17]]},
  {en:"3M obs, 200k firms, absorb(firm year ind#year)",zh:"300 万观测、20 万企业，absorb(firm year ind#year)",v:[["ivreghdfe",18.88],["ivreghdfe2",92.81],["ivfereg",22.55]]}
 ];
+// ivfereg split: [absorbing FE, ivreg2 estimation + diagnostics]
+const split={1:[1.34,4.79],2:[5.44,17.00]};
 const box=document.getElementById("bars");
-for(const g of data){
-  const max=Math.max(...g.v.map(x=>x[1]));
+const max=Math.max(...data.flatMap(g=>g.v.map(x=>x[1])));
+box.insertAdjacentHTML("beforebegin",`<div class="legend"><span><i class="sw fe"></i><span data-l="en">ivfereg: absorbing fixed effects (fereg)</span><span data-l="zh">ivfereg：吸收固定效应（fereg）</span></span><span><i class="sw us"></i><span data-l="en">ivfereg: ivreg2 estimation and diagnostics</span><span data-l="zh">ivfereg：ivreg2 估计与检验统计量</span></span><span><i class="sw"></i><span data-l="en">other commands, total</span><span data-l="zh">其他命令，总耗时</span></span></div>`);
+data.forEach((g,gi)=>{
   const d=document.createElement("div");d.className="bar-group";
   let h=`<h3><span data-l="en">${g.en}</span><span data-l="zh">${g.zh}</span></h3>`;
   for(const [n,t] of g.v){
-    h+=`<div class="row"><code>${n}</code><div class="track"><div class="fill${n==="ivfereg"?" us":""}" style="width:${(t/max*100).toFixed(1)}%"></div></div><span class="v">${t.toFixed(2)} s</span></div>`;
+    let bar;
+    if(n==="ivfereg"&&split[gi]){
+      const [a,b]=split[gi];
+      bar=`<div class="fill fe" style="width:${(a/max*100).toFixed(2)}%" title="${a.toFixed(2)} s"></div><div class="fill us" style="width:${((t-a)/max*100).toFixed(2)}%" title="${(t-a).toFixed(2)} s"></div>`;
+    }else{
+      bar=`<div class="fill${n==="ivfereg"?" us":""}" style="width:${(t/max*100).toFixed(2)}%"></div>`;
+    }
+    h+=`<div class="row"><code>${n}</code><div class="track">${bar}</div><span class="v">${t.toFixed(2)} s</span></div>`;
   }
   d.innerHTML=h;box.appendChild(d);
-}
+});
 function setLang(l){
   document.body.classList.toggle("zh",l==="zh");
   document.documentElement.lang=l==="zh"?"zh-CN":"en";
