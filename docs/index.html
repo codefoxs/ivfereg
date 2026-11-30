@@ -5,20 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ivfereg</title>
 <meta name="description" content="IV regression with high-dimensional fixed effects for Stata, absorbed by fereg, with full ivreg2 diagnostics and a constant term.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 :root{
   --bg:#fbfaf7; --fg:#1d1f23; --muted:#5d636d; --line:#e3e0d8; --card:#ffffff;
   --accent:#1f6f5c; --accent-soft:#e3f1ec; --code:#f3f1ec; --bad:#a3412f; --bar2:#b9b4a8; --fe:#e0a33a;
+  --hl-com:#7a7f87; --hl-str:#9a5b13; --hl-kw:#1f6f5c; --hl-opt:#6a3fa0; --hl-num:#a3412f; --hl-mac:#2d5f9a;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#15171a; --fg:#e7e5e0; --muted:#9aa0a8; --line:#2c3036; --card:#1c1f23;
     --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a; --fe:#d9a548;
+    --hl-com:#8b929c; --hl-str:#e3b36a; --hl-kw:#5cc3a6; --hl-opt:#c3a1ef; --hl-num:#e08a76; --hl-mac:#8db8ee;
   }
 }
 :root[data-theme="dark"]{
   --bg:#15171a; --fg:#e7e5e0; --muted:#9aa0a8; --line:#2c3036; --card:#1c1f23;
   --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a; --fe:#d9a548;
+  --hl-com:#8b929c; --hl-str:#e3b36a; --hl-kw:#5cc3a6; --hl-opt:#c3a1ef; --hl-num:#e08a76; --hl-mac:#8db8ee;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);
@@ -35,6 +41,7 @@ section{padding:36px 0;border-bottom:1px solid var(--line)}
 h2{font-size:24px;margin:0 0 16px}
 p{margin:0 0 14px}
 pre{background:var(--code);padding:14px 16px;border-radius:8px;overflow-x:auto;font:14px/1.5 ui-monospace,Consolas,monospace;margin:0 0 14px}
+.hl-com{color:var(--hl-com);font-style:italic}.hl-str{color:var(--hl-str)}.hl-kw{color:var(--hl-kw);font-weight:600}.hl-opt{color:var(--hl-opt)}.hl-num{color:var(--hl-num)}.hl-mac{color:var(--hl-mac)}
 code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
 .tbl{overflow-x:auto;margin:0 0 14px}
 table{border-collapse:collapse;width:100%;font-size:15px;background:var(--card)}
@@ -175,6 +182,29 @@ data.forEach((g,gi)=>{
   }
   d.innerHTML=h;box.appendChild(d);
 });
+// minimal Stata highlighter for the <pre> blocks
+(function(){
+  const kw=new Set("net ssc install uninstall ado cap capture webuse use sysuse ivfereg ivreghdfe ivreghdfe2 ivreg2 reghdfe fereg esttab estimates est store restore di display gen generate local global qui quietly foreach forvalues if in by bys xtset help which discard".split(" "));
+  const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const re=/(\/\/\/.*$|\/\/.*$|^\s*\*.*$)|("(?:[^"\\]|\\.)*")|(`[^']*'|\$\w+)|\b(\d+(?:\.\d+)?(?:e-?\d+)?)\b|\b([A-Za-z_]\w*)(?=\()|\b([A-Za-z_]\w*)\b/gm;
+  document.querySelectorAll("pre").forEach(p=>{
+    const src=p.textContent;let out="",last=0,m,lineStart=true;
+    re.lastIndex=0;
+    while((m=re.exec(src))){
+      out+=esc(src.slice(last,m.index));
+      const s=esc(m[0]);
+      if(m[1]) out+=`<span class="hl-com">${s}</span>`;
+      else if(m[2]) out+=`<span class="hl-str">${s}</span>`;
+      else if(m[3]) out+=`<span class="hl-mac">${s}</span>`;
+      else if(m[4]) out+=`<span class="hl-num">${s}</span>`;
+      else if(m[5]) out+=`<span class="hl-opt">${s}</span>`;
+      else if(m[6]&&kw.has(m[6])) out+=`<span class="hl-kw">${s}</span>`;
+      else out+=s;
+      last=re.lastIndex;
+    }
+    p.innerHTML=out+esc(src.slice(last));
+  });
+})();
 function setLang(l){
   document.body.classList.toggle("zh",l==="zh");
   document.documentElement.lang=l==="zh"?"zh-CN":"en";
