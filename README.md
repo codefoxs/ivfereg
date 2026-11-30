@@ -9,7 +9,7 @@ native solver; the slopes, standard errors and every diagnostic statistic come f
 [`ivreghdfe2`](https://github.com/codefoxs/ivreghdfe2), it also reports a constant
 term and saves both stages as estimation results.
 
-> Prototype, version 0.1.0.
+> Prototype, version 0.2.0 (adds factor variables and `partial()`).
 
 ## Install
 
@@ -52,7 +52,8 @@ and the `fereg` solver options `tolerance()`, `iterate()`, `solver()`,
 | Summary block (first stage, weak IV, J) | ✗ | ✗ | ✓ | ✓ |
 | Singletons dropped, nested-FE dof | – | ✓ | ✓ | ✓ (fereg, same counts) |
 | `gmm2s` with FE nested in cluster | – | ✓ (no `_cons`) | ✗ r(506) | ✓ (no `_cons`, as ivreghdfe) |
-| `partial()`, factor variables | ✓ | ✓ | ✓ | ✗ |
+| Factor variables (`i.`, `c.#c.`, `ib3.`) | ✓ | ✓ | ✗ | ✓ |
+| `partial()` | ✓ | ✓ | ✗ | ✓ (same results as ivreghdfe) |
 
 ### Speed
 
@@ -91,9 +92,12 @@ inside `ivreg2` computing the VCE and the diagnostics. Making it faster than
 `tests/test_ivfereg.do` (webuse nlswork) compares `ivfereg` with `ivreghdfe2` /
 `ivreghdfe` on five VCE types (unadjusted, robust, one-way and two-way cluster),
 aw/pw/fw weights, LIML, GMM2S, two endogenous regressors, `noconstant`,
-time-series operators, three sets of fixed effects, residuals and the first stage.
-All 50 checks of `e(b)`, `e(V)` and every scalar pass with relative differences
-below 1e-8, under both fereg 0.5.0 and 0.6.8.
+time-series operators, three sets of fixed effects, residuals and the first stage,
+plus factor variables (interactions, base levels, factor instruments and endogenous
+interactions, FE-collinear levels) and `partial()` under cluster, robust, GMM2S,
+LIML and aweights, against `ivreghdfe`. All 85 checks of `e(b)`, `e(V)` and every scalar pass with relative differences
+below 1e-8 (the 50 checks of version 0.1.0 under both fereg 0.5.0 and 0.6.8;
+the full suite under 0.6.8).
 
 ## Notes
 
@@ -106,6 +110,11 @@ below 1e-8, under both fereg 0.5.0 and 0.6.8.
   HAC option. The second stage is unaffected.
 - Another package, [leoliu0/fereg](https://github.com/leoliu0/fereg), also installs
   a command named `fereg`. `ivfereg` requires johannes-schmieder/fereg.
+- Factor-variable levels collinear with the fixed effects (e.g. `i.race` with
+  `absorb(idcode)`) are reported as omitted (`2o.race`). `ivreghdfe` keeps such
+  columns with near-zero variation, which can leave it with huge condition numbers
+  and a missing Hansen J.
+- With `partial()`, `_cons` is partialled out and not reported, as in `ivreghdfe`.
 - `_cons` follows reghdfe's convention (the mean of the absorbed fixed effects); it
   is not a structural parameter.
 

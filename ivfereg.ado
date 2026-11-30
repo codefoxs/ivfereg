@@ -1,4 +1,4 @@
-*! Version 0.1.0 30Nov2026
+*! Version 0.2.0 30Nov2026
 *! ivfereg: IV (2SLS/LIML/GMM) with high-dimensional fixed effects, absorbed by
 *!          fereg's native solver, with ivreg2's full diagnostics, a reported
 *!          constant term, and both stages saved as estimates.
@@ -50,11 +50,8 @@ program define Estimate, eclass
         * ]
 
     * ---------------------------------------------------------------- guards
-    if `"`partial'"' != "" {
-        di as err "option partial() is not supported by ivfereg"
-        di as err "  put the variables to be partialled out in absorb() or the exogenous list"
-        exit 198
-    }
+    * _cons is partialled out together with the fixed effects anyway
+    local partial : subinstr local partial "_cons" "", all word
 
     if `"`vce'"' != "" {
         if `"`cluster'`robust'"' != "" {
@@ -121,31 +118,82 @@ program define Estimate, eclass
         exit 198
     }
 
-    * factor variables are not supported: every column is demeaned one at a
-    * time, and an expanded factor list would have to be tracked level by level
-    foreach v in `depvar' `endo' `exex' `inexog' {
-        local lv = lower("`v'")
-        if strpos("`v'", "#")                       ///
-        |  regexm("`lv'", "^i[bn0-9()/., ]*\.")     ///
-        |  regexm("`lv'", "^[0-9]+[bno]*\.")        ///
-        |  regexm("`lv'", "^c\.") {
-            di as err "ivfereg does not support factor variables ({bf:`v'})"
-            di as err "  put categorical variables in absorb() instead"
+    marksample touse
+    capture fvrevar `depvar' `endo' `exex' `inexog' `partial', list
+    if _rc {
+        di as err "invalid variable list"
+        fvrevar `depvar' `endo' `exex' `inexog' `partial', list
+    }
+    markout `touse' `r(varlist)'
+    if `"`cluster'"' != "" markout `touse' `cluster', strok
+
+    * ------------------------------------- expand factor-variable / ts terms
+    * Every term is expanded the way ivreghdfe does it (fvexpand on the
+    * sample, then fvrevar term by term).  Base and empty levels get no
+    * variable ("."): they are reported as zero columns, as in ivreghdfe.
+    *   <grp>   : expanded names, as displayed
+    *   <grp>_r : the matching plain variable, or "." for a base level
+    *   <grp>_o : the name an omitted (collinear) column gets, e.g. 2o.race
+    foreach grp in depvar endo exex inexog partial {
+        local terms `"``grp''"'
+        local `grp'
+        local `grp'_r
+        local `grp'_o
+        foreach term of local terms {
+            fvexpand `term' if `touse'
+            local ex `r(varlist)'
+            foreach t of local ex {
+                IsBase `t'
+                if r(isbase) {
+                    * Stata names a base-level interaction 1b.f#co.x
+                    if strpos("`t'", "#") {
+                        local t = ustrregexra("`t'", "(^|#)c\.", "$1co.")
+                    }
+                    local `grp'   ``grp'' `t'
+                    local `grp'_r ``grp'_r' .
+                    local `grp'_o ``grp'_o' .
+                    continue
+                }
+                fvrevar `t'
+                local rv `r(varlist)'
+                OmitName `t'
+                local `grp'   ``grp'' `t'
+                local `grp'_r ``grp'_r' `rv'
+                local `grp'_o ``grp'_o' `r(name)'
+            }
+        }
+    }
+    if `: word count `depvar'' != 1 | "`depvar_r'" == "." {
+        di as err "the dependent variable must be a single variable"
+        exit 198
+    }
+    foreach grp in endo exex {
+        local live : subinstr local `grp'_r "." "", all word
+        if trim("`live'") == "" {
+            di as err "no usable " cond("`grp'" == "endo", "endogenous regressor", "excluded instrument")
             exit 198
         }
     }
 
-    * resolve time-series operators into plain variables (1:1, order preserved)
-    foreach grp in depvar endo exex inexog {
-        local orig `"``grp''"'
-        if `"`orig'"' == "" continue
-        tsrevar `orig'
-        local `grp'_r `r(varlist)'
+    * partial() terms must be exogenous regressors; they are taken from inexog
+    local partial_ix
+    foreach t of local partial {
+        local ix : list posof "`t'" in inexog
+        if `ix' == 0 {
+            di as err "partial(): {bf:`t'} is not among the exogenous regressors"
+            exit 198
+        }
+        local rv : word `ix' of `inexog_r'
+        if "`rv'" != "." local partial_ix `partial_ix' `ix'
     }
+    local partial_ix : list uniq partial_ix
+    local npartial : word count `partial_ix'
 
-    marksample touse
-    markout `touse' `depvar_r' `endo_r' `exex_r' `inexog_r'
-    if `"`cluster'"' != "" markout `touse' `cluster', strok
+    local live
+    foreach v in `depvar_r' `endo_r' `exex_r' `inexog_r' {
+        if "`v'" != "." local live `live' `v'
+    }
+    markout `touse' `live'
 
     * -------------------------------------------------------- option bundles
     local wt
@@ -203,12 +251,19 @@ program define Estimate, eclass
     local tmpall
     local dispall
     local means
+    local omitall
     foreach grp in depvar endo inexog exex {
         local dm_`grp'
+        * demeaned tempvar for every expanded term, "." for base levels
+        local fl_`grp'
         local nv : word count ``grp'_r'
         forvalues t = 1/`nv' {
             local v  : word `t' of ``grp'_r'
             local vn : word `t' of ``grp''
+            if "`v'" == "." {
+                local fl_`grp' `fl_`grp'' .
+                continue
+            }
             local ++ii
             tempvar d`ii'
             if `ii' == 1 {
@@ -254,14 +309,56 @@ program define Estimate, eclass
             qui summarize `d`ii'' if `esample' `swt'
             if r(sd) <= 1e-9 * max(`sdv', abs(`mv'), 1e-300) {
                 qui replace `d`ii'' = 0 if `esample'
+                * keep it a zero column in the augmented run too, so that it
+                * cannot compete with the constant for the collinearity drop
+                local mv 0
             }
             local means `means' `mv'
             local dm_`grp' `dm_`grp'' `d`ii''
+            local fl_`grp' `fl_`grp'' `d`ii''
             local tmpall  `tmpall'  `d`ii''
             local dispall `dispall' `vn'
+            local on : word `t' of ``grp'_o'
+            local omitall `omitall' `on'
+        }
+    }
+
+    * plain-variable names for the first stage, and their display names
+    local rawall
+    local rawdisp
+    local rawomit
+    foreach grp in endo exex inexog {
+        local nv : word count ``grp'_r'
+        forvalues t = 1/`nv' {
+            local v : word `t' of ``grp'_r'
+            if "`v'" == "." continue
+            local rawall  `rawall'  `v'
+            local rawdisp `rawdisp' `: word `t' of ``grp'''
+            local rawomit `rawomit' `: word `t' of ``grp'_o''
         }
     }
     timer off 91
+
+    * partialled-out regressors (demeaned) and the coefficient layout of the
+    * second stage: endogenous, then exogenous regressors not partialled out
+    local dm_partial
+    local b_disp `endo'
+    local b_tmp  `fl_endo'
+    local nin : word count `inexog'
+    forvalues t = 1/`nin' {
+        local tn : word `t' of `inexog'
+        local tv : word `t' of `fl_inexog'
+        if `: list t in partial_ix' {
+            local dm_partial `dm_partial' `tv'
+            continue
+        }
+        * a base level of a partialled factor is not reported either
+        if "`tv'" == "." & `: list tn in partial' continue
+        local b_disp `b_disp' `tn'
+        local b_tmp  `b_tmp'  `tv'
+    }
+    local partialopt
+    if `npartial' local partialopt partial(`dm_partial')
 
     * ivreghdfe uses the absorbed dof as the small-sample adjustment, and 1 when
     * every fixed effect is nested inside the clusters
@@ -274,20 +371,20 @@ program define Estimate, eclass
     * ----------------------------------------------------- reference IV run
     * ivreg2 on the within-transformed data, with the constant suppressed and
     * the small-sample correction applied, is exactly what ivreghdfe does
-    * internally after its own partialling out.
+    * internally after its own partialling out.  partial() is handed through:
+    * ivreg2 then adds the partialled regressors to the dof adjustment itself.
     qui ivreg2 `dm_depvar' `dm_inexog' (`dm_endo' = `dm_exex') if `esample' `wt', ///
-        noconstant small sdofminus(`sdm') `ivopts' nooutput
+        noconstant small sdofminus(`sdm') `partialopt' `ivopts' nooutput
 
     if `"`residuals'"' != "" {
         qui predict double `residuals' if `esample', residuals
         label variable `residuals' "ivfereg residuals"
     }
 
+    * kept in the tempvar namespace until the final assembly
     tempname bref Vref
     matrix `bref' = e(b)
     matrix `Vref' = e(V)
-    MapMatrix `bref', from(`tmpall') to(`dispall')
-    MapMatrix `Vref', from(`tmpall') to(`dispall')
 
     local ref_df_r = e(df_r)
     * the augmented run only supplies the _cons row: skip the identification
@@ -314,19 +411,19 @@ program define Estimate, eclass
     }
     foreach m of local emlist {
         local val `"`e(`m')'"'
-        MapText `"`val'"', from(`tmpall') to(`dispall')
+        MapText `"`val'"', from(`tmpall') to(`dispall') omit(`omitall')
         local M_`m' `"`r(text)'"'
     }
     foreach x of local exlist {
         tempname X_`x'
         matrix `X_`x'' = e(`x')
-        MapMatrix `X_`x'', from(`tmpall') to(`dispall')
+        MapMatrix `X_`x'', from(`tmpall') to(`dispall') omit(`omitall')
     }
 
     * ivreghdfe books the absorbed dof as partialled-out regressors; ivreg2 run
     * through sdofminus() counts them in df_m instead
     capture scalar `S_df_m' = `S_df_m' - `sdm'
-    capture scalar `S_partial_ct' = `sdm'
+    capture scalar `S_partial_ct' = `S_partial_ct' + `sdm'
     if _rc {
         tempname S_partial_ct
         scalar `S_partial_ct' = `sdm'
@@ -340,28 +437,49 @@ program define Estimate, eclass
     }
 
     * ------------------------------------------------------- first stage(s)
+    * Run on the plain variables (fereg does not take every factor-variable /
+    * time-series combination), then renamed to what the user typed.  The
+    * partialled-out regressors stay in: a first stage is a plain regression.
     local qui1 = cond("`first'" == "", "qui", "")
     local nendo : word count `endo'
     local nexex : word count `exex'
+    local fsrhs
+    foreach v in `exex_r' `inexog_r' {
+        if "`v'" != "." local fsrhs `fsrhs' `v'
+    }
 
     tempname fsb fsp fb fV
     matrix `fsb' = J(`nendo', `nexex', .)
     matrix `fsp' = J(`nendo', `nexex', .)
 
     local fsstored
+    local jfs 0
     forvalues j = 1/`nendo' {
-        local ev : word `j' of `endo'
+        local ev  : word `j' of `endo'
+        local evr : word `j' of `endo_r'
+        if "`evr'" == "." continue
+        local ++jfs
+        qui fereg `evr' `fsrhs' if `esample' `wt', absorb(`absorb') `fevce' `feopts'
+
+        matrix `fb' = e(b)
+        matrix `fV' = e(V)
+        MapMatrix `fb', from(`rawall') to(`rawdisp') omit(`rawomit')
+        MapMatrix `fV', from(`rawall') to(`rawdisp') omit(`rawomit')
+        capture ereturn repost b = `fb' V = `fV', rename
+        ereturn local depvar "`ev'"
         if "`first'" != "" {
             di as txt _n "{hline 78}"
             di as res "First stage: `ev'"
             di as txt "{hline 78}"
+            ereturn display
         }
-        `qui1' fereg `ev' `exex' `inexog' if `esample' `wt', absorb(`absorb') `fevce' `feopts'
 
         matrix `fb' = e(b)
         matrix `fV' = e(V)
         forvalues i = 1/`nexex' {
             local zn : word `i' of `exex'
+            local zr : word `i' of `exex_r'
+            if "`zr'" == "." continue
             local c = colnumb(`fb', "`zn'")
             if `c' < . {
                 local bb = `fb'[1, `c']
@@ -375,13 +493,13 @@ program define Estimate, eclass
         }
 
         if "`store'" != "" {
-            local fsname = cond(`nendo' == 1, "`store'_first", "`store'_first`j'")
+            local fsname = cond(`nendo' == 1, "`store'_first", "`store'_first`jfs'")
             capture estimates drop `fsname'
             estimates store `fsname'
             local fsstored `fsstored' `fsname'
         }
     }
-    * cosmetic only -- names carrying time-series operators can be rejected here
+    * cosmetic only -- some names can be rejected as matrix stripes
     capture matrix rownames `fsb' = `endo'
     capture matrix colnames `fsb' = `exex'
     capture matrix rownames `fsp' = `endo'
@@ -394,7 +512,14 @@ program define Estimate, eclass
     local spread 0
 
     local consfail 0
-    if "`noconstant'" == "" {
+    local hascons = ("`noconstant'" == "")
+    if `hascons' & `npartial' {
+        * ivreg2 partials the constant out together with partial(); ivreghdfe
+        * reports no constant either
+        local hascons 0
+        di as txt "note: with partial(), _cons is partialled out and not reported (as in ivreghdfe)"
+    }
+    if `hascons' {
         * Add the sample means back to the within-transformed variables so that
         * the intercept is identified again.  This is reghdfe's "regression
         * through the means" convention; by FWL it leaves slopes and residuals
@@ -403,7 +528,7 @@ program define Estimate, eclass
         forvalues t = 1/`k0' {
             local dv : word `t' of `tmpall'
             local mv : word `t' of `means'
-            qui replace `dv' = `dv' + `mv' if `esample'
+            if `mv' != 0 qui replace `dv' = `dv' + `mv' if `esample'
         }
 
         * nooutput skips ivreg2's display block.  When an absorbed fixed effect
@@ -418,12 +543,13 @@ program define Estimate, eclass
             * constant has a zero score in every cluster (a fixed effect nested
             * in the clusters); ivreghdfe2 stops here, ivfereg drops _cons
             local consfail 1
+            local hascons 0
             di as txt "note: the constant cannot be identified with this estimator and vce;"
             di as txt "      results are reported without _cons (as ivreghdfe does)"
         }
     }
 
-    if "`noconstant'" != "" | `consfail' {
+    if !`hascons' {
         matrix `b' = `bref'
         matrix `V' = `Vref'
     }
@@ -431,34 +557,24 @@ program define Estimate, eclass
         matrix `b' = e(b)
         matrix `V' = e(V)
 
-        * map the temporary variables back onto the names the user typed
-        local cn : colnames `b'
-        local newnames
+        * locate every augmented coefficient in the reference run
+        StripNames `bref'
+        local refn `r(names)'
+        StripNames `b'
+        local augn `r(names)'
         local refidx
-        foreach nm of local cn {
+        foreach nm of local augn {
             if "`nm'" == "_cons" {
-                local newnames `newnames' _cons
                 local refidx `refidx' 0
+                continue
             }
-            else {
-                local ix : list posof "`nm'" in tmpall
-                if `ix' == 0 {
-                    di as err "internal error: cannot map coefficient `nm' back to a variable"
-                    exit 498
-                }
-                local dn : word `ix' of `dispall'
-                local jx = colnumb(`bref', "`dn'")
-                if `jx' >= . {
-                    di as err "internal error: `dn' is absent from the reference estimates"
-                    exit 498
-                }
-                local newnames `newnames' `dn'
-                local refidx `refidx' `jx'
+            local jx : list posof "`nm'" in refn
+            if `jx' == 0 {
+                di as err "internal error: coefficient `nm' is absent from the reference estimates"
+                exit 498
             }
+            local refidx `refidx' `jx'
         }
-        matrix colnames `b' = `newnames'
-        matrix colnames `V' = `newnames'
-        matrix rownames `V' = `newnames'
 
         * ------------------------------------------------------- verification
         * The augmented run must reproduce the reference slopes, and its unscaled
@@ -472,7 +588,9 @@ program define Estimate, eclass
         forvalues i = 1/`k' {
             local j : word `i' of `refidx'
             if `j' == 0 continue
-            local nm : word `i' of `newnames'
+            local nm : word `i' of `augn'
+            local ix : list posof "`nm'" in tmpall
+            if `ix' local nm : word `ix' of `dispall'
 
             local a1 = `b'[1, `i']
             local a2 = `bref'[1, `j']
@@ -534,6 +652,45 @@ program define Estimate, eclass
             }
         }
     }
+
+    * ------------------------------------------------ final coefficient layout
+    * ivreghdfe's order: endogenous, exogenous (not partialled), _cons.  Base
+    * levels of factor variables come back as zero columns; regressors that
+    * ivreg2 dropped as collinear keep their omitted name (e.g. 2o.race).
+    StripNames `b'
+    local srcn `r(names)'
+    local srco `r(omit)'
+    local tgt  `b_tmp'
+    local tgtd `b_disp'
+    if `hascons' {
+        local tgt  `tgt' _cons
+        local tgtd `tgtd' _cons
+    }
+    local idx
+    local names
+    local nt : word count `tgt'
+    forvalues t = 1/`nt' {
+        local tv : word `t' of `tgt'
+        local td : word `t' of `tgtd'
+        if "`tv'" == "." {
+            local idx   `idx' 0
+            local names `names' `td'
+            continue
+        }
+        local ix : list posof "`tv'" in srcn
+        local om 1
+        if `ix' local om : word `ix' of `srco'
+        if `om' {
+            local io : list posof "`tv'" in tmpall
+            local td : word `io' of `omitall'
+        }
+        local idx   `idx' `ix'
+        local names `names' `td'
+    }
+    mata: _ivfereg_select("`b'", "`V'", "`idx'")
+    matrix colnames `b' = `names'
+    matrix colnames `V' = `names'
+    matrix rownames `V' = `names'
     timer off 92
 
     * ------------------------------------------------------------ post it all
@@ -604,30 +761,124 @@ end
 
 
 * ---------------------------------------------------------------------------
-* MapText / MapMatrix: rename the internal tempvars back to the user's names
+* MapText / MapMatrix: rename the internal variables back to the user's names
+*   word by word; "o.<tmp>" (dropped as collinear) becomes the omitted form
+*   of the display name, e.g. 2o.race, co.age#co.age, oL.hours
 * ---------------------------------------------------------------------------
 program define MapText, rclass
-    syntax anything(everything) , [from(string) to(string)]
+    syntax anything(everything) , [from(string) to(string) omit(string)]
     local text `anything'
-    local n : word count `from'
-    forvalues i = 1/`n' {
-        local f : word `i' of `from'
-        local t : word `i' of `to'
-        local text : subinstr local text "`f'" "`t'", all
+    * only word lists carry internal names; leave titles and the like alone
+    local hit 0
+    foreach f of local from {
+        if strpos(`"`text'"', "`f'") local hit 1
+        if `hit' continue, break
     }
-    return local text `"`text'"'
+    if !`hit' {
+        return local text `"`text'"'
+        exit
+    }
+    local out
+    foreach w of local text {
+        local eq
+        local core `"`w'"'
+        local pc = strrpos(`"`core'"', ":")
+        if `pc' {
+            local eq   = substr(`"`core'"', 1, `pc')
+            local core = substr(`"`core'"', `pc' + 1, .)
+        }
+        local om 0
+        if substr(`"`core'"', 1, 2) == "o." {
+            local om 1
+            local core = substr(`"`core'"', 3, .)
+        }
+        local ix : list posof `"`core'"' in from
+        if `ix' {
+            if `om' local core : word `ix' of `omit'
+            else    local core : word `ix' of `to'
+        }
+        else if `om' local core o.`core'
+        local out `out' `eq'`core'
+    }
+    return local text `"`out'"'
 end
 
 program define MapMatrix
-    syntax name , [from(string) to(string)]
+    syntax name , [from(string) to(string) omit(string)]
     local cn : colfullnames `namelist'
     local rn : rowfullnames `namelist'
-    MapText `"`cn'"', from(`from') to(`to')
+    MapText `"`cn'"', from(`from') to(`to') omit(`omit')
     local cn `"`r(text)'"'
-    MapText `"`rn'"', from(`from') to(`to')
+    MapText `"`rn'"', from(`from') to(`to') omit(`omit')
     local rn `"`r(text)'"'
     capture matrix colnames `namelist' = `cn'
     capture matrix rownames `namelist' = `rn'
+end
+
+
+* ---------------------------------------------------------------------------
+* IsBase: is an expanded factor-variable term a base or empty (omitted) level?
+* ---------------------------------------------------------------------------
+program define IsBase, rclass
+    args t
+    local isb 0
+    capture _ms_parse_parts `t'
+    if !_rc {
+        local ty `r(type)'
+        if "`ty'" == "factor" {
+            if r(base) == 1 | r(omit) == 1 local isb 1
+        }
+        else if "`ty'" == "interaction" {
+            if r(omit) == 1 local isb 1
+            local kn = r(k_names)
+            forvalues k = 1/`kn' {
+                if "`r(base`k')'" == "1" local isb 1
+            }
+        }
+    }
+    return scalar isbase = `isb'
+end
+
+
+* ---------------------------------------------------------------------------
+* OmitName: Stata's name for a term that was dropped as collinear
+* ---------------------------------------------------------------------------
+program define OmitName, rclass
+    args t
+    if strpos("`t'", "#") | regexm("`t'", "^[0-9]+[bno]*\.") | regexm("`t'", "^c\.") {
+        _ms_put_omit `t'
+        return local name `"`s(ospec)'"'
+    }
+    else if regexm("`t'", "^([A-Za-z0-9]+)\.(.+)$") {
+        * time-series operator: L.hours -> oL.hours
+        return local name `"o`=regexs(1)'.`=regexs(2)'"'
+    }
+    else {
+        return local name `"o.`t'"'
+    }
+end
+
+
+* ---------------------------------------------------------------------------
+* StripNames: column names without the omitted operator, and 0/1 flags
+* ---------------------------------------------------------------------------
+program define StripNames, rclass
+    args m
+    local cn : colnames `m'
+    local nm
+    local om
+    foreach w of local cn {
+        if substr("`w'", 1, 2) == "o." {
+            local nm `nm' `=substr("`w'", 3, .)'
+            local om `om' 1
+        }
+        else {
+            local nm `nm' `w'
+            local om `om' 0
+        }
+    }
+    return local names `"`nm'"'
+    return local omit  `"`om'"'
 end
 
 
@@ -655,8 +906,13 @@ program define Display
     ereturn display
 
     di as txt "Absorbed fixed effects: " as res `"`e(absvarlist)'"'
-    di as txt "_cons follows reghdfe's convention (the mean of the absorbed fixed"
-    di as txt "effects); with fixed effects it is not a structural parameter."
+    if `"`e(partial)'"' != "" di as txt "Partialled out: " as res `"`e(partial)'"'
+    tempname bchk
+    matrix `bchk' = e(b)
+    if colnumb(`bchk', "_cons") < . {
+        di as txt "_cons follows reghdfe's convention (the mean of the absorbed fixed"
+        di as txt "effects); with fixed effects it is not a structural parameter."
+    }
 
     if "`e(nosummary)'" != "" exit
 
@@ -733,4 +989,36 @@ program define Stars, rclass
     else if `p' < 0.05 local s "**"
     else if `p' < 0.1  local s "*"
     return local stars "`s'"
+end
+
+
+* ---------------------------------------------------------------------------
+* _ivfereg_select: rebuild b and V in a new column order; index 0 gives a
+* zero column (base level of a factor variable or a term ivreg2 dropped)
+* ---------------------------------------------------------------------------
+version 15
+mata:
+void _ivfereg_select(string scalar bn, string scalar Vn, string scalar idxs)
+{
+    real rowvector ix
+    real matrix    B, V, B2, V2
+    real scalar    k, i, j
+
+    ix = strtoreal(tokens(idxs))
+    B  = st_matrix(bn)
+    V  = st_matrix(Vn)
+    k  = cols(ix)
+    B2 = J(1, k, 0)
+    V2 = J(k, k, 0)
+    for (i = 1; i <= k; i++) {
+        if (ix[i] > 0) {
+            B2[i] = B[ix[i]]
+            for (j = 1; j <= k; j++) {
+                if (ix[j] > 0) V2[i, j] = V[ix[i], ix[j]]
+            }
+        }
+    }
+    st_matrix(bn, B2)
+    st_matrix(Vn, V2)
+}
 end

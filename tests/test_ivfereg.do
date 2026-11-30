@@ -157,5 +157,55 @@ qui estimates restore m_first
 matrix `fb2' = e(b)
 mchk first_b `fb1' `fb2' 1e-6
 
+* ---- TEST 5: factor variables (ivreghdfe2 rejects them; reference is ivreghdfe)
+local R absorb(idcode year) tolerance(1e-10)
+cmpspec fv1 "ivreghdfe ln_wage age tenure i.msp c.age#c.age i.ind_code#c.tenure (ttl_exp = hours union), `R' cluster(idcode)" ///
+            "ivfereg ln_wage age tenure i.msp c.age#c.age i.ind_code#c.tenure (ttl_exp = hours union), `O' cluster(idcode)"
+* race is time-invariant, hence absorbed by idcode: its levels must come back omitted
+qui ivfereg ln_wage age i.race (ttl_exp = hours union), `O' cluster(idcode)
+tempname rb
+matrix `rb' = e(b)
+if colnumb(`rb', "1b.race") < . & colnumb(`rb', "2o.race") < . & `rb'[1, colnumb(`rb', "2o.race")] == 0 & _se[ttl_exp] < . {
+    di as txt "pass  fv_absorbed  race levels omitted"
+    global NPASS = $NPASS + 1
+}
+else {
+    di as err "FAIL  fv_absorbed  names: `: colnames `rb''"
+    global NFAIL = $NFAIL + 1
+}
+cmpspec fv2 "ivreghdfe ln_wage age i.ind_code (ttl_exp = hours union), `R' robust" ///
+            "ivfereg ln_wage age i.ind_code (ttl_exp = hours union), `O' robust"
+cmpspec fv3 "ivreghdfe ln_wage age tenure (ttl_exp = i.msp hours union), `R' cluster(idcode)" ///
+            "ivfereg ln_wage age tenure (ttl_exp = i.msp hours union), `O' cluster(idcode)"
+cmpspec fvts "ivreghdfe ln_wage c.age#c.tenure ib3.ind_code (ttl_exp = L.hours union), `R' cluster(idcode)" ///
+             "ivfereg ln_wage c.age#c.tenure ib3.ind_code (ttl_exp = L.hours union), `O' cluster(idcode)"
+cmpspec fvendo "ivreghdfe ln_wage age (ttl_exp c.tenure#c.tenure = hours union wks_work south), `R' cluster(idcode)" ///
+               "ivfereg ln_wage age (ttl_exp c.tenure#c.tenure = hours union wks_work south), `O' cluster(idcode)"
+* _cons with factor variables equals _cons with hand-made dummies, which is
+* checked against ivreghdfe2 in TEST 1
+qui tab ind_code, gen(ind_)
+qui ivfereg ln_wage age ind_2-ind_12 (ttl_exp = hours union), `O' cluster(idcode)
+local c1 = _b[_cons]
+local s1 = _se[_cons]
+qui ivfereg ln_wage age i.ind_code (ttl_exp = hours union), `O' cluster(idcode)
+local d = max(abs(_b[_cons] - `c1') / max(1, abs(`c1')), abs(_se[_cons] - `s1') / max(1, abs(`s1')))
+if `d' < 1e-7 {
+    di as txt "pass  fv_cons  rel diff " %8.2e `d'
+    global NPASS = $NPASS + 1
+}
+else {
+    di as err "FAIL  fv_cons  rel diff " %8.2e `d'
+    global NFAIL = $NFAIL + 1
+}
+
+* ---- TEST 6: partial()
+cmpspec p1 "ivreghdfe `M', `R' cluster(idcode) partial(tenure south)" "ivfereg `M', `O' cluster(idcode) partial(tenure south)"
+cmpspec p2 "ivreghdfe `M', `R' robust partial(not_smsa)" "ivfereg `M', `O' robust partial(not_smsa)"
+cmpspec p3 "ivreghdfe `M', `R' cluster(ind_code) gmm2s partial(tenure)" "ivfereg `M', `O' cluster(ind_code) gmm2s partial(tenure)"
+cmpspec p4 "ivreghdfe `M', `R' cluster(idcode) liml partial(tenure south)" "ivfereg `M', `O' cluster(idcode) liml partial(tenure south)"
+cmpspec p5 "ivreghdfe `M' [aw=w], `R' cluster(idcode) partial(south)" "ivfereg `M' [aw=w], `O' cluster(idcode) partial(south)"
+cmpspec pfv "ivreghdfe ln_wage age i.ind_code (ttl_exp = hours union), `R' cluster(idcode) partial(i.ind_code)" ///
+            "ivfereg ln_wage age i.ind_code (ttl_exp = hours union), `O' cluster(idcode) partial(i.ind_code)"
+
 di as res _n "PASS = $NPASS   FAIL = $NFAIL"
 log close

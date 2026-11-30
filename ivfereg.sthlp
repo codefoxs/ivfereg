@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.1.0 30Nov2026}{...}
+{* *! version 0.2.0 30Nov2026}{...}
 {vieweralsosee "fereg" "help fereg"}{...}
 {vieweralsosee "ivreg2" "help ivreg2"}{...}
 {vieweralsosee "ivreghdfe" "help ivreghdfe"}{...}
@@ -18,9 +18,9 @@
 [{it:exogvars}] {ifin} {weight} {cmd:,} {opt absorb(absvars)} [{it:options}]
 
 {pstd}
-{it:weight} may be {opt aweight}, {opt fweight} or {opt pweight}. Time-series
-operators are allowed; factor variables are not (put categorical variables in
-{opt absorb()}).
+{it:weight} may be {opt aweight}, {opt fweight} or {opt pweight}. Factor
+variables and time-series operators are allowed in every variable list except
+{depvar} (see {help fvvarlist} and {help tsvarlist}).
 
 {synoptset 28 tabbed}{...}
 {synopthdr}
@@ -28,6 +28,7 @@ operators are allowed; factor variables are not (put categorical variables in
 {syntab :Model}
 {synopt :{opt absorb(absvars)}}required; fixed effects, in {help fereg} syntax{p_end}
 {synopt :{opt nocons:tant}}do not report {cmd:_cons} (output then equals {help ivreghdfe}){p_end}
+{synopt :{opt partial(varlist)}}partial these exogenous regressors out (FWL), as in {help ivreghdfe}; they must appear among {it:exogvars}{p_end}
 {synopt :{opt liml}, {opt gmm2s}, {opt cue}, ...}any {help ivreg2} estimator option{p_end}
 
 {syntab :SE}
@@ -81,8 +82,23 @@ With efficient GMM ({opt gmm2s}, {opt cue}) and a fixed effect nested in the
 cluster variable, the constant is not identified; {cmd:ivfereg} then reports
 the results without {cmd:_cons} (identical to {help ivreghdfe}), where
 {help ivreghdfe2} stops with error 506. With {opt bw()}/{opt kernel()} the
-stored first stage uses {cmd:vce(robust)}. {opt partial()} and factor
-variables are not supported. Most of the run time is spent in {help ivreg2},
+stored first stage uses {cmd:vce(robust)}.
+
+{pstd}
+Factor variables: base levels come back as zero columns (e.g. {cmd:1b.race},
+{cmd:1b.ind_code#co.tenure}); levels that are collinear with the fixed effects,
+such as a time-invariant category under {cmd:absorb(id)}, are reported as omitted
+(e.g. {cmd:2o.race}). {help ivreghdfe2} rejects factor variables.
+
+{pstd}
+{opt partial()}: the partialled regressors are not reported, {cmd:_cons} is
+partialled out with them and is not reported either, and the identification
+statistics, {cmd:df_m}, {cmd:partial_ct} and {cmd:partialcons} equal those of
+{help ivreghdfe}. The first stage still contains them. {help ivreghdfe2} rejects
+{opt partial()}.
+
+{pstd}
+Most of the run time is spent in {help ivreg2},
 so on large data {cmd:ivfereg} is several times faster than
 {help ivreghdfe2} but only about as fast as {help ivreghdfe}.
 
@@ -92,6 +108,10 @@ so on large data {cmd:ivfereg} is several times faster than
 {phang2}{cmd:. webuse nlswork, clear}{p_end}
 {phang2}{cmd:. ivfereg ln_wage age tenure (ttl_exp = hours union), absorb(idcode year) cluster(idcode) store(m)}{p_end}
 {phang2}{cmd:. esttab m_first m_second}{p_end}
+
+
+{phang2}{cmd:. ivfereg ln_wage age i.msp c.age#c.age (ttl_exp = hours union), absorb(idcode year) cluster(idcode)}{p_end}
+{phang2}{cmd:. ivfereg ln_wage age tenure south (ttl_exp = hours union), absorb(idcode year) cluster(idcode) partial(tenure south)}{p_end}
 
 
 {title:Stored results}

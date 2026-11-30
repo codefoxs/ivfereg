@@ -109,7 +109,8 @@ esttab m_first m_second</pre>
       <tr><td><span data-l="en">Summary block</span><span data-l="zh">结果摘要</span></td><td class="n">✗</td><td class="n">✗</td><td class="y">✓</td><td class="us y">✓</td></tr>
       <tr><td><span data-l="en">Singletons, nested-FE dof</span><span data-l="zh">剔除单例、嵌套自由度</span></td><td>–</td><td class="y">✓</td><td class="y">✓</td><td class="us y">✓</td></tr>
       <tr><td><span data-l="en"><code>gmm2s</code>, FE nested in cluster</span><span data-l="zh"><code>gmm2s</code> 且固定效应嵌套于聚类</span></td><td>–</td><td><span data-l="en">✓ no <code>_cons</code></span><span data-l="zh">✓ 无 <code>_cons</code></span></td><td class="n">✗ r(506)</td><td class="us"><span data-l="en">✓ no <code>_cons</code></span><span data-l="zh">✓ 无 <code>_cons</code></span></td></tr>
-      <tr><td><span data-l="en"><code>partial()</code>, factor variables</span><span data-l="zh"><code>partial()</code>、因子变量</span></td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="us n">✗</td></tr>
+      <tr><td><span data-l="en">Factor variables</span><span data-l="zh">因子变量</span></td><td class="y">✓</td><td class="y">✓</td><td class="n">✗</td><td class="us y">✓</td></tr>
+      <tr><td><code>partial()</code></td><td class="y">✓</td><td class="y">✓</td><td class="n">✗</td><td class="us y"><span data-l="en">✓ as ivreghdfe</span><span data-l="zh">✓ 同 ivreghdfe</span></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -141,12 +142,12 @@ esttab m_first m_second</pre>
 
 <section>
   <h2 data-l="en">Validation</h2><h2 data-l="zh">验证</h2>
-  <p data-l="en">50 checks against <code>ivreghdfe2</code> / <code>ivreghdfe</code> on <code>webuse nlswork</code>: five VCE types, aw/pw/fw weights, LIML, GMM2S, two endogenous regressors, <code>noconstant</code>, time-series operators, three sets of fixed effects, residuals and the first stage. Every <code>e(b)</code>, <code>e(V)</code> and scalar agrees to a relative difference below 1e-8, under fereg 0.5.0 and 0.6.8.</p>
-  <p data-l="zh">在 <code>webuse nlswork</code> 上与 <code>ivreghdfe2</code>／<code>ivreghdfe</code> 对比 50 项：五种 VCE、aw/pw/fw 权重、LIML、GMM2S、两个内生变量、<code>noconstant</code>、时间序列算子、三组固定效应、残差与第一阶段。全部 <code>e(b)</code>、<code>e(V)</code> 与标量的相对差均低于 1e-8，fereg 0.5.0 与 0.6.8 下均通过。</p>
+  <p data-l="en">85 checks against <code>ivreghdfe2</code> / <code>ivreghdfe</code> on <code>webuse nlswork</code>: five VCE types, aw/pw/fw weights, LIML, GMM2S, two endogenous regressors, <code>noconstant</code>, time-series operators, three sets of fixed effects, residuals, the first stage, factor variables (interactions, base levels, factor instruments, endogenous interactions, FE-collinear levels) and <code>partial()</code> under five estimator/VCE settings. Every <code>e(b)</code>, <code>e(V)</code> and scalar agrees to a relative difference below 1e-8, under fereg 0.6.8.</p>
+  <p data-l="zh">在 <code>webuse nlswork</code> 上与 <code>ivreghdfe2</code>／<code>ivreghdfe</code> 对比 85 项：五种 VCE、aw/pw/fw 权重、LIML、GMM2S、两个内生变量、<code>noconstant</code>、时间序列算子、三组固定效应、残差、第一阶段、因子变量（交互项、基准水平、因子工具变量、内生交互项、与固定效应共线的水平）以及五种估计/VCE 设定下的 <code>partial()</code>。全部 <code>e(b)</code>、<code>e(V)</code> 与标量的相对差均低于 1e-8，fereg 0.6.8 下通过。</p>
 </section>
 </main>
 
-<footer class="wrap">MIT License · <a href="https://github.com/codefoxs/ivfereg" style="color:var(--accent)">codefoxs/ivfereg</a> · v0.1.0</footer>
+<footer class="wrap">MIT License · <a href="https://github.com/codefoxs/ivfereg" style="color:var(--accent)">codefoxs/ivfereg</a> · v0.2.0</footer>
 
 <script>
 const data=[

@@ -7,7 +7,7 @@ Stata 高维固定效应 IV 回归命令（2SLS／LIML／GMM2S）。固定效应
 `ivreg2`，与 `ivreghdfe` 完全一致；并像 [`ivreghdfe2`](https://github.com/codefoxs/ivreghdfe2)
 一样报告常数项、保存两阶段估计结果。
 
-> 原型版本 0.1.0。
+> 原型版本 0.2.0（新增因子变量与 `partial()`）。
 
 ## 安装
 
@@ -49,7 +49,8 @@ esttab m_first m_second
 | 结果摘要（第一阶段、弱工具、J 检验） | ✗ | ✗ | ✓ | ✓ |
 | 剔除单例、嵌套固定效应自由度 | – | ✓ | ✓ | ✓（fereg，计数相同） |
 | `gmm2s` 且固定效应嵌套于聚类 | – | ✓（无 `_cons`） | ✗ r(506) | ✓（无 `_cons`，同 ivreghdfe） |
-| `partial()`、因子变量 | ✓ | ✓ | ✓ | ✗ |
+| 因子变量（`i.`、`c.#c.`、`ib3.`） | ✓ | ✓ | ✗ | ✓ |
+| `partial()` | ✓ | ✓ | ✗ | ✓（结果同 ivreghdfe） |
 
 ### 速度
 
@@ -79,8 +80,9 @@ esttab m_first m_second
 
 `tests/test_ivfereg.do`（webuse nlswork）对比 `ivfereg` 与 `ivreghdfe2`／`ivreghdfe`：五种 VCE
 （无调整、robust、单向与双向聚类）、aw/pw/fw 权重、LIML、GMM2S、两个内生变量、`noconstant`、时间序列算子、
-三组固定效应、残差与第一阶段。`e(b)`、`e(V)` 与全部标量共 50 项检查，最大相对差均低于 1e-8，在 fereg 0.5.0
-与 0.6.8 下均全部通过。
+三组固定效应、残差与第一阶段；另与 `ivreghdfe` 对比因子变量（交互项、基准水平、因子工具变量、内生交互项、与固定效应共线的水平）
+及 cluster、robust、GMM2S、LIML、aweight 下的 `partial()`。`e(b)`、`e(V)` 与全部标量共 85 项检查，最大相对差均低于 1e-8
+（0.1.0 的 50 项在 fereg 0.5.0 与 0.6.8 下均通过，完整套件在 0.6.8 下通过）。
 
 ## 说明
 
@@ -89,6 +91,9 @@ esttab m_first m_second
 - 使用 `bw()`／`kernel()` 时，保存的第一阶段改用 `vce(robust)`（`fereg` 无 HAC 选项），第二阶段不受影响。
 - [leoliu0/fereg](https://github.com/leoliu0/fereg) 也会安装名为 `fereg` 的命令；`ivfereg` 依赖的是
   johannes-schmieder/fereg。
+- 与固定效应共线的因子水平（如 `absorb(idcode)` 下的 `i.race`）报告为省略（`2o.race`）。`ivreghdfe` 保留这些几乎无变异的列，
+  可能导致条件数极大、Hansen J 缺失。
+- 使用 `partial()` 时，`_cons` 随之被 partial 掉、不报告，与 `ivreghdfe` 一致。
 - `_cons` 按 reghdfe 的约定计算（吸收固定效应的均值），不是结构参数。
 
 ## 许可
