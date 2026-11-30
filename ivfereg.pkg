@@ -1,0 +1,11 @@
+v 0.1.0
+d 'IVFEREG': IV regression with high-dimensional fixed effects absorbed by fereg, ivreg2 diagnostics, a constant term and both stages saved
+d KW: Instrumental variables
+d KW: High-dimensional fixed effects
+d Requires: fereg, ivreg2, ranktest
+d
+d Distribution-Date: 20261130
+d
+
+f ivfereg.ado
+f ivfereg.sthlp
