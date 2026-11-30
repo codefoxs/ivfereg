@@ -9,7 +9,7 @@ native solver; the slopes, standard errors and every diagnostic statistic come f
 [`ivreghdfe2`](https://github.com/codefoxs/ivreghdfe2), it also reports a constant
 term and saves both stages as estimation results.
 
-> Prototype, version 0.2.0 (adds factor variables and `partial()`).
+> Prototype, version 0.2.1 (0.2.0 added factor variables and `partial()`; 0.2.1 computes `_cons` directly).
 
 ## Install
 
@@ -62,15 +62,19 @@ fereg 0.6.8 with 14 threads:
 
 | Data | ivreg2 (dummies) | ivreghdfe | ivreghdfe2 | ivfereg |
 |---|---:|---:|---:|---:|
-| 50k obs, 500 firms, `absorb(firm year)` | 14.80 | 0.50 | 0.93 | **0.42** |
-| 1M obs, 50k firms, `absorb(firm year)` | – | 5.00 | 17.34 | 6.17 |
-| 3M obs, 200k firms, `absorb(firm year ind#year)` | – | 18.88 | 92.81 | 22.55 |
+| 50k obs, 500 firms, `absorb(firm year)` | 14.80 | 0.32 | 1.18 | 0.42 |
+| 1M obs, 50k firms, `absorb(firm year)` | – | 5.29 | 20.09 | 6.27 |
+| 3M obs, 200k firms, `absorb(firm year ind#year)` | – | 23.39 | 108.97 | **23.04** |
 
-`ivfereg` is 3–4× faster than `ivreghdfe2` and close to `ivreghdfe`, while giving
-`ivreghdfe2`'s extra output. It is not faster than `ivreghdfe` on large data:
-absorbing the fixed effects takes 5.4 s of the 22.6 s at 3M obs; the rest is spent
-inside `ivreg2` computing the VCE and the diagnostics. Making it faster than
-`ivreghdfe` would need those statistics rewritten in Mata.
+Best of two runs (ivreghdfe2 one run; the ivreg2 column is from an earlier run).
+Timings on this machine vary by 10–20% between runs.
+
+`ivfereg` is 3–5× faster than `ivreghdfe2` and on a par with `ivreghdfe`, while giving
+`ivreghdfe2`'s extra output (`_cons`, saved first stages). It is not faster than
+`ivreghdfe`: absorbing the fixed effects takes 6.1 s of the 23.0 s at 3M obs; the rest
+is spent inside `ivreg2` computing the VCE and the diagnostics, which `ivreghdfe` has
+to do as well. Since 0.2.1 the constant no longer needs a second `ivreg2` run, which
+saves about 1 s at 1M obs (A/B in one session: 7.4–7.7 s → 6.3–6.8 s).
 
 ## How it works
 
@@ -81,10 +85,14 @@ inside `ivreg2` computing the VCE and the diagnostics. Making it faster than
    reghdfe does.
 2. `ivreg2 ..., noconstant small sdofminus(df_a)` on the demeaned data — exactly what
    `ivreghdfe` runs internally. Slopes, VCE and all diagnostics come from this run.
-3. The sample means are added back and `ivreg2` is run once more with a constant
-   (identification tests skipped). The command checks that the slopes are
-   unchanged and that the variance ratio is a single scalar, then uses it to scale
-   the `_cons` row — the method of `ivreghdfe2`.
+3. `_cons` = ȳ − x̄′b. For 2SLS / IV with an unadjusted, robust or one- or two-way
+   clustered VCE, its sandwich is computed directly in Mata from the reference
+   residuals (`e(consmethod)` = `direct`). Otherwise (LIML, GMM, kernel/HAC VCE,
+   three or more cluster variables) the sample means are added back and `ivreg2`
+   is run once more with a constant (`augmented`, the method of `ivreghdfe2`). Either
+   way the command checks that the slopes are unchanged and that the variance ratio
+   against the reference run is a single scalar, then uses it to scale the `_cons`
+   row.
 4. Each first stage is estimated with `fereg` and can be stored.
 
 ## Validation

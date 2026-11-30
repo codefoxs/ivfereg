@@ -1,4 +1,4 @@
-*! Version 0.2.0 30Nov2026
+*! Version 0.2.1 30Nov2026
 *! ivfereg: IV (2SLS/LIML/GMM) with high-dimensional fixed effects, absorbed by
 *!          fereg's native solver, with ivreg2's full diagnostics, a reported
 *!          constant term, and both stages saved as estimates.
@@ -387,6 +387,7 @@ program define Estimate, eclass
     matrix `Vref' = e(V)
 
     local ref_df_r = e(df_r)
+    local ref_insts `e(insts)'
     * the augmented run only supplies the _cons row: skip the identification
     * statistics there and, when the reference run found nothing collinear or
     * duplicated, the collinearity checks as well (about 3x faster)
@@ -519,7 +520,50 @@ program define Estimate, eclass
         local hascons 0
         di as txt "note: with partial(), _cons is partialled out and not reported (as in ivreghdfe)"
     }
-    if `hascons' {
+    * Direct constant: for plain IV with an unadjusted, robust or clustered
+    * VCE the augmented regression need not be run.  Its _cons equals
+    * ybar - xbar'b and its sandwich is computed in Mata from the reference
+    * residuals; the result goes through the same verification as the
+    * augmented run, and anything else falls back to that run.
+    local cons_direct 0
+    if `hascons' & `"`options'`bw'`kernel'"' == "" {
+        local cvk = cond(`"`cluster'"' != "", 2, cond("`robust'" != "", 1, 0))
+        local wv
+        local wty 0
+        if "`weight'" != "" {
+            tempvar wv
+            qui gen double `wv' = `exp' if `esample'
+            local wty = cond("`weight'" == "fweight", 2, 1)
+        }
+        local clv
+        local cls
+        if `cvk' == 2 {
+            local ncl : word count `cluster'
+            if `ncl' > 2 local cvk -1
+            else {
+                * numeric cluster variables go to Mata as they are; a
+                * string one is first mapped to integer codes
+                foreach c of local cluster {
+                    capture confirm numeric variable `c'
+                    if _rc {
+                        tempvar cg
+                        qui egen long `cg' = group(`c') if `esample'
+                        local clv `clv' `cg'
+                    }
+                    else local clv `clv' `c'
+                }
+            }
+        }
+        if `cvk' >= 0 {
+            local cons_spread .
+            capture mata: _ivfereg_cons("`esample'", "`dm_depvar'", "`bref'", "`Vref'", ///
+                "`ref_insts'", "`tmpall'", "`means'", "`wv'", `wty', `cvk', ///
+                "`clv'", "`cls'", "`b'", "`V'")
+            if !_rc & `cons_spread' < 1e-6 local cons_direct 1
+        }
+    }
+
+    if `hascons' & !`cons_direct' {
         * Add the sample means back to the within-transformed variables so that
         * the intercept is identified again.  This is reghdfe's "regression
         * through the means" convention; by FWL it leaves slopes and residuals
@@ -554,8 +598,10 @@ program define Estimate, eclass
         matrix `V' = `Vref'
     }
     else {
-        matrix `b' = e(b)
-        matrix `V' = e(V)
+        if !`cons_direct' {
+            matrix `b' = e(b)
+            matrix `V' = e(V)
+        }
 
         * locate every augmented coefficient in the reference run
         StripNames `bref'
@@ -718,6 +764,7 @@ program define Estimate, eclass
     ereturn local extended_absvars `"`F_extended_absvars'"'
     ereturn local dofmethod        `"`F_dofmethod'"'
     ereturn local fereg_version    `"`F_version'"'
+    if `hascons' ereturn local consmethod = cond(`cons_direct', "direct", "augmented")
 
     ereturn scalar rklm     = e(idstat)
     ereturn scalar rklmp    = e(idp)
@@ -1020,5 +1067,112 @@ void _ivfereg_select(string scalar bn, string scalar Vn, string scalar idxs)
     }
     st_matrix(bn, B2)
     st_matrix(Vn, V2)
+}
+end
+
+
+* ---------------------------------------------------------------------------
+* _ivfereg_cons: _cons and its (unscaled) sandwich without a second ivreg2 run
+*   Basis [Xdm, 1]: the demeaned regressors and instruments have weighted
+*   mean zero, so the bread is block diagonal and the coefficient on 1 is
+*   ybar.  The scores w*e*[Xhat, 1] give the meat; c = ybar - xbar'b is then
+*   a linear transform.  The scale is left to the caller's calibration
+*   against the reference run; local cons_spread reports how constant it is.
+* ---------------------------------------------------------------------------
+mata:
+void _ivfereg_cons(string scalar touse, string scalar yv, string scalar refb,
+                   string scalar refV, string scalar zlist, string scalar tmpall,
+                   string scalar means, string scalar wv, real scalar wty,
+                   real scalar vk, string scalar clv, string scalar cls,
+                   string scalar bout, string scalar Vout)
+{
+    string rowvector cs, nm, tv, cl
+    real rowvector   keep, bv, mu, ix, sg, mx, r, all
+    real matrix      Vr, X, Z, H, A, Ai, S, U, u, Vun, M, info
+    string matrix    stripe
+    real colvector   y, w, e, p, g
+    real matrix      id
+    real scalar      k, j, ybar, c, i, n
+
+    cs   = st_matrixcolstripe(refb)[., 2]'
+    keep = (substr(cs, 1, 2) :!= "o.")
+    ix   = select(1..cols(cs), keep)
+    nm   = cs[ix]
+    k    = cols(nm)
+    bv   = st_matrix(refb)[ix]
+    Vr   = st_matrix(refV)[ix, ix]
+
+    tv  = tokens(tmpall)
+    all = 1..cols(tv)
+    mu  = strtoreal(tokens(means))
+    mx  = J(1, k, 0)
+    for (j = 1; j <= k; j++) mx[j] = mu[select(all, tv :== nm[j])]
+    ybar = mu[select(all, tv :== yv)]
+
+    y = st_data(., yv, touse)
+    X = st_data(., nm, touse)
+    Z = st_data(., tokens(zlist), touse)
+    if (wv == "") w = J(rows(y), 1, 1)
+    else          w = st_data(., wv, touse)
+
+    e = y - X * bv'
+    H = (Z * (invsym(cross(Z, w, Z)) * cross(Z, w, X)), J(rows(y), 1, 1))
+    Z = .
+    X = .
+    A  = cross(H, w, H)
+    Ai = invsym(A)
+
+    if (vk == 0) {
+        // ivreg2's sigma^2 = e'We/N, N = sum of fweights or the observations
+        if (wty == 2) S = A * (cross(e, w, e) / sum(w))
+        else          S = A * (cross(e, w, e) / rows(y))
+    }
+    else if (vk == 1) {
+        if (wty == 2) S = cross(H, w :* e:^2, H)
+        else          S = cross(H, (w :* e):^2, H)
+    }
+    else {
+        u  = H :* (w :* e)
+        cl = tokens(clv)
+        S  = J(k + 1, k + 1, 0)
+        for (i = 1; i <= cols(cl); i++) {
+            id   = st_data(., cl[i], touse)
+            p    = order(id, 1)
+            info = panelsetup(id[p], 1)
+            U    = panelsum(u[p, .], info)
+            S    = S + cross(U, U)
+        }
+        if (cols(cl) == 2) {
+            // intersection of the two clusterings, subtracted (Cameron,
+            // Gelbach and Miller), from a joint sort
+            id   = st_data(., cl, touse)
+            p    = order(id, (1, 2))
+            id   = id[p, .]
+            n    = rows(id)
+            g    = runningsum(1 \ ((id[2..n, 1] :!= id[1..n-1, 1]) :| (id[2..n, 2] :!= id[1..n-1, 2])))
+            info = panelsetup(g, 1)
+            U    = panelsum(u[p, .], info)
+            S    = S - cross(U, U)
+        }
+    }
+    Vun = Ai * S * Ai
+
+    r = diagonal(Vr)' :/ diagonal(Vun[1..k, 1..k])'
+    r = select(r, (r :> 0) :& (r :< .))
+    if (cols(r) == 0) {
+        st_local("cons_spread", ".")
+        return
+    }
+    st_local("cons_spread", strofreal((max(r) - min(r)) / ((max(r) + min(r)) / 2), "%21.0g"))
+
+    M = I(k + 1)
+    M[k + 1, 1..k] = -mx
+    c = ybar - mx * bv'
+    st_matrix(bout, (bv, c))
+    st_matrix(Vout, M * Vun * M')
+    stripe = (J(k + 1, 1, ""), (nm, "_cons")')
+    st_matrixcolstripe(bout, stripe)
+    st_matrixcolstripe(Vout, stripe)
+    st_matrixrowstripe(Vout, stripe)
 }
 end

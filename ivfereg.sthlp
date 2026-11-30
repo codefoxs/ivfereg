@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.2.0 30Nov2026}{...}
+{* *! version 0.2.1 30Nov2026}{...}
 {vieweralsosee "fereg" "help fereg"}{...}
 {vieweralsosee "ivreg2" "help ivreg2"}{...}
 {vieweralsosee "ivreghdfe" "help ivreghdfe"}{...}
@@ -64,11 +64,15 @@ removal and the absorbed degrees of freedom, including fixed effects nested in
 the clusters. (2) {help ivreg2} is run on the demeaned data with
 {cmd:noconstant small sdofminus(}{it:df_a}{cmd:)}, which is what
 {help ivreghdfe} does internally; slopes, VCE and all diagnostics come from
-this run. (3) Unless {opt noconstant} is given, the sample means are added back
-and {help ivreg2} is run again with a constant; the run must reproduce the
-slopes, and the ratio of its variances to the reference ones gives the
-small-sample factor that is applied to the {cmd:_cons} row (method of
-{help ivreghdfe2}). (4) The first stage is estimated with {help fereg}.
+this run. (3) Unless {opt noconstant} is given, {cmd:_cons} is computed. For
+2SLS/IV with an unadjusted, robust or one- or two-way clustered VCE, its
+sandwich is computed directly in Mata from the reference residuals
+({cmd:e(consmethod)} = {cmd:direct}). Otherwise (LIML, GMM, kernel/HAC VCE,
+three or more cluster variables) the sample means are added back and
+{help ivreg2} is run again with a constant ({cmd:augmented}, the method of
+{help ivreghdfe2}). Either way the slopes must be reproduced, and the ratio of
+the variances to the reference ones gives the small-sample factor applied to
+the {cmd:_cons} row. (4) The first stage is estimated with {help fereg}.
 
 {pstd}
 {cmd:_cons} follows reghdfe's convention (ybar - xbar'b) and is not a
@@ -125,7 +129,8 @@ All {help ivreg2} results of the reference run (with {cmd:partial_ct},
 {synopt :{cmd:e(rklm)}, {cmd:e(rklmp)}}Kleibergen-Paap LM statistic and p-value{p_end}
 {synopt :{cmd:e(hansenj)}, {cmd:e(hansenjp)}}Hansen J and p-value{p_end}
 {synopt :{cmd:e(smallfac)}}factor applied to the {cmd:_cons} row{p_end}
-{synopt :{cmd:e(chk_b)}, {cmd:e(chk_v)}}internal verification of the augmented run{p_end}
+{synopt :{cmd:e(chk_b)}, {cmd:e(chk_v)}}internal verification of the {cmd:_cons} computation{p_end}
 {synopt :{cmd:e(df_r_ref)}}residual df of the reference run{p_end}
+{synopt :{cmd:e(consmethod)}}{cmd:direct} ({cmd:_cons} computed in Mata) or {cmd:augmented} (second {help ivreg2} run with the means added back){p_end}
 {synopt :{cmd:e(fsb)}, {cmd:e(fsp)}}first-stage coefficients and p-values of the excluded instruments{p_end}
 {synopt :{cmd:e(time_absorb)}, {cmd:e(time_iv)}}timing in seconds{p_end}

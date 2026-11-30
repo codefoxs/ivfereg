@@ -7,7 +7,7 @@ Stata 高维固定效应 IV 回归命令（2SLS／LIML／GMM2S）。固定效应
 `ivreg2`，与 `ivreghdfe` 完全一致；并像 [`ivreghdfe2`](https://github.com/codefoxs/ivreghdfe2)
 一样报告常数项、保存两阶段估计结果。
 
-> 原型版本 0.2.0（新增因子变量与 `partial()`）。
+> 原型版本 0.2.1（0.2.0 新增因子变量与 `partial()`；0.2.1 改为直接计算 `_cons`）。
 
 ## 安装
 
@@ -58,13 +58,15 @@ esttab m_first m_second
 
 | 数据 | ivreg2（虚拟变量） | ivreghdfe | ivreghdfe2 | ivfereg |
 |---|---:|---:|---:|---:|
-| 5 万观测、500 企业，`absorb(firm year)` | 14.80 | 0.50 | 0.93 | **0.42** |
-| 100 万观测、5 万企业，`absorb(firm year)` | – | 5.00 | 17.34 | 6.17 |
-| 300 万观测、20 万企业，`absorb(firm year ind#year)` | – | 18.88 | 92.81 | 22.55 |
+| 5 万观测、500 企业，`absorb(firm year)` | 14.80 | 0.32 | 1.18 | 0.42 |
+| 100 万观测、5 万企业，`absorb(firm year)` | – | 5.29 | 20.09 | 6.27 |
+| 300 万观测、20 万企业，`absorb(firm year ind#year)` | – | 23.39 | 108.97 | **23.04** |
 
-`ivfereg` 比 `ivreghdfe2` 快 3–4 倍，与 `ivreghdfe` 接近，同时给出 `ivreghdfe2` 的附加结果。大样本下它并不比
-`ivreghdfe` 快：300 万观测时吸收固定效应只用 5.4 秒（共 22.6 秒），其余时间花在 `ivreg2` 计算 VCE
-与诊断统计量上。要超过 `ivreghdfe`，需要用 Mata 重写这些统计量。
+取两次运行的较快一次（ivreghdfe2 只跑一次；ivreg2 一列来自更早的一次运行）。这台电脑上同一命令前后两次的耗时可相差 10–20%。
+
+`ivfereg` 比 `ivreghdfe2` 快 3–5 倍，与 `ivreghdfe` 基本持平，同时给出 `ivreghdfe2` 的附加结果（`_cons`、保存的第一阶段）。
+它并不比 `ivreghdfe` 快：300 万观测时吸收固定效应用 6.1 秒（共 23.0 秒），其余时间花在 `ivreg2` 计算 VCE 与诊断统计量上，
+这部分 `ivreghdfe` 同样要做。0.2.1 起常数项不再需要第二次 `ivreg2`，100 万观测时约省 1 秒（同一会话交替对比：7.4–7.7 秒 → 6.3–6.8 秒）。
 
 ## 实现
 
@@ -72,8 +74,9 @@ esttab m_first m_second
    并按 reghdfe 口径计算吸收自由度（含嵌套于聚类的固定效应）。
 2. 在去均值数据上运行 `ivreg2 ..., noconstant small sdofminus(df_a)`，即 `ivreghdfe` 的内部做法；
    系数、VCE 和全部诊断统计量都取自这一步。
-3. 加回样本均值，带常数再跑一次 `ivreg2`（跳过识别检验）。核验斜率不变、方差比为同一常数后，用该比例校正
-   `_cons` 行，即 `ivreghdfe2` 的方法。
+3. `_cons` = ȳ − x̄′b。2SLS／IV 且 VCE 为无调整、robust、单向或双向聚类时，在 Mata 中用参照回归的残差直接计算其夹心方差
+   （`e(consmethod)` = `direct`）；其余情形（LIML、GMM、核／HAC VCE、三个及以上聚类变量）加回样本均值、带常数再跑一次 `ivreg2`
+   （`augmented`，即 `ivreghdfe2` 的方法）。两种做法都核验斜率不变、与参照回归的方差比为同一常数，再用该比例校正 `_cons` 行。
 4. 第一阶段用 `fereg` 逐个估计，可保存。
 
 ## 验证
