@@ -1,0 +1,96 @@
+# ivfereg
+
+[English](README.md) | 简体中文 | [项目主页](https://codefoxs.github.io/ivfereg/)
+
+Stata 高维固定效应 IV 回归命令（2SLS／LIML／GMM2S）。固定效应由
+[`fereg`](https://github.com/johannes-schmieder/fereg) 的原生求解器吸收；系数、标准误和全部诊断统计量来自
+`ivreg2`，与 `ivreghdfe` 完全一致；并像 [`ivreghdfe2`](https://github.com/codefoxs/ivreghdfe2)
+一样报告常数项、保存两阶段估计结果。
+
+> 原型版本 0.1.0。
+
+## 安装
+
+```stata
+* 依赖
+net install fereg, from("https://raw.githubusercontent.com/johannes-schmieder/fereg/v0.6.8/") replace
+ssc install ivreg2, replace
+ssc install ranktest, replace
+
+* ivfereg
+cap ado uninstall ivfereg
+net install ivfereg, from("https://raw.githubusercontent.com/codefoxs/ivfereg/main/") replace
+```
+
+安装或更新 `fereg` 后需重启 Stata，以载入新的原生插件。
+
+## 用法
+
+```stata
+webuse nlswork, clear
+ivfereg ln_wage age tenure (ttl_exp = hours union), absorb(idcode year) ///
+    cluster(idcode) store(m)
+esttab m_first m_second
+```
+
+选项：`absorb()`（必填）、`cluster()`／`robust`／`vce()`、`small`、`liml`、`gmm2s`、
+`bw()`／`kernel()`、权重 `aw fw pw`、`noconstant`、`first`、`store(name)`、`format()`、
+`nosummary`、`residuals(newvar)`、`keepsingletons`，以及 `fereg` 求解器选项 `tolerance()`、
+`iterate()`、`solver()`、`preconditioner()`、`threads()`、`dof()`。详见 `help ivfereg`。
+
+## 与已有命令的比较
+
+| | ivreg2 | ivreghdfe | ivreghdfe2 | **ivfereg** |
+|---|---|---|---|---|
+| 固定效应处理 | 虚拟变量或 `partial()` | reghdfe（Mata） | reghdfe（Mata） | **fereg（Rust 插件）** |
+| ivreg2 全套诊断（KP、CD、Hansen J 等） | ✓ | ✓ | ✓ | ✓（与 ivreghdfe 相同） |
+| 吸收固定效应后报告常数项 | – | ✗ | ✓ | ✓ |
+| 保存第一阶段估计结果 | ✗ | ✗ | ✓ | ✓ |
+| 结果摘要（第一阶段、弱工具、J 检验） | ✗ | ✗ | ✓ | ✓ |
+| 剔除单例、嵌套固定效应自由度 | – | ✓ | ✓ | ✓（fereg，计数相同） |
+| `gmm2s` 且固定效应嵌套于聚类 | – | ✓（无 `_cons`） | ✗ r(506) | ✓（无 `_cons`，同 ivreghdfe） |
+| `partial()`、因子变量 | ✓ | ✓ | ✓ | ✗ |
+
+### 速度
+
+模拟数据，`cluster(firm)`、`tolerance(1e-10)`，单位秒；同一台 Windows 电脑，fereg 0.6.8、14 线程：
+
+| 数据 | ivreg2（虚拟变量） | ivreghdfe | ivreghdfe2 | ivfereg |
+|---|---:|---:|---:|---:|
+| 5 万观测、500 企业，`absorb(firm year)` | 14.80 | 0.50 | 0.93 | **0.42** |
+| 100 万观测、5 万企业，`absorb(firm year)` | – | 5.00 | 17.34 | 6.17 |
+| 300 万观测、20 万企业，`absorb(firm year ind#year)` | – | 18.88 | 92.81 | 22.55 |
+
+`ivfereg` 比 `ivreghdfe2` 快 3–4 倍，与 `ivreghdfe` 接近，同时给出 `ivreghdfe2` 的附加结果。大样本下它并不比
+`ivreghdfe` 快：300 万观测时吸收固定效应只用 5.4 秒（共 22.6 秒），其余时间花在 `ivreg2` 计算 VCE
+与诊断统计量上。要超过 `ivreghdfe`，需要用 Mata 重写这些统计量。
+
+## 实现
+
+1. 每个变量用 `fereg v, absorb() residuals()` 去掉固定效应。第一次调用带权重与聚类变量，确定剔除单例后的样本，
+   并按 reghdfe 口径计算吸收自由度（含嵌套于聚类的固定效应）。
+2. 在去均值数据上运行 `ivreg2 ..., noconstant small sdofminus(df_a)`，即 `ivreghdfe` 的内部做法；
+   系数、VCE 和全部诊断统计量都取自这一步。
+3. 加回样本均值，带常数再跑一次 `ivreg2`（跳过识别检验）。核验斜率不变、方差比为同一常数后，用该比例校正
+   `_cons` 行，即 `ivreghdfe2` 的方法。
+4. 第一阶段用 `fereg` 逐个估计，可保存。
+
+## 验证
+
+`tests/test_ivfereg.do`（webuse nlswork）对比 `ivfereg` 与 `ivreghdfe2`／`ivreghdfe`：五种 VCE
+（无调整、robust、单向与双向聚类）、aw/pw/fw 权重、LIML、GMM2S、两个内生变量、`noconstant`、时间序列算子、
+三组固定效应、残差与第一阶段。`e(b)`、`e(V)` 与全部标量共 50 项检查，最大相对差均低于 1e-8，在 fereg 0.5.0
+与 0.6.8 下均全部通过。
+
+## 说明
+
+- 已逐条核对 `fereg` 的未关闭 issue。绝大多数涉及 PPML 分离（`feppml`），`ivfereg` 不使用。fereg issue #29
+  所述 OLS 聚类变量名大小写问题在 0.5.0 与 0.6.8 中均未复现（`cluster(IDcode)` 及同名小写变量都得到正确的聚类数）。
+- 使用 `bw()`／`kernel()` 时，保存的第一阶段改用 `vce(robust)`（`fereg` 无 HAC 选项），第二阶段不受影响。
+- [leoliu0/fereg](https://github.com/leoliu0/fereg) 也会安装名为 `fereg` 的命令；`ivfereg` 依赖的是
+  johannes-schmieder/fereg。
+- `_cons` 按 reghdfe 的约定计算（吸收固定效应的均值），不是结构参数。
+
+## 许可
+
+MIT

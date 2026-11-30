@@ -158,3 +158,4 @@ matrix `fb2' = e(b)
 mchk first_b `fb1' `fb2' 1e-6
 
 di as res _n "PASS = $NPASS   FAIL = $NFAIL"
+log close

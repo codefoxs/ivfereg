@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ivfereg</title>
+<meta name="description" content="IV regression with high-dimensional fixed effects for Stata, absorbed by fereg, with full ivreg2 diagnostics and a constant term.">
+<style>
+:root{
+  --bg:#fbfaf7; --fg:#1d1f23; --muted:#5d636d; --line:#e3e0d8; --card:#ffffff;
+  --accent:#1f6f5c; --accent-soft:#e3f1ec; --code:#f3f1ec; --bad:#a3412f; --bar2:#b9b4a8;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15171a; --fg:#e7e5e0; --muted:#9aa0a8; --line:#2c3036; --card:#1c1f23;
+    --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15171a; --fg:#e7e5e0; --muted:#9aa0a8; --line:#2c3036; --card:#1c1f23;
+  --accent:#5cc3a6; --accent-soft:#1d3530; --code:#22262b; --bad:#e08a76; --bar2:#59606a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:0 16px}
+header{padding:56px 0 28px;border-bottom:1px solid var(--line)}
+h1{font-size:40px;margin:0 0 8px;letter-spacing:-.5px;font-family:ui-monospace,Consolas,monospace}
+.lead{font-size:19px;color:var(--muted);margin:0 0 20px;max-width:720px}
+.links a{display:inline-block;margin:0 14px 8px 0;color:var(--accent);text-decoration:none;font-weight:600}
+.lang{float:right;font-size:14px}
+.lang button{background:none;border:1px solid var(--line);color:var(--fg);padding:4px 10px;border-radius:6px;cursor:pointer;font:inherit}
+.lang button.on{background:var(--accent-soft);border-color:var(--accent)}
+section{padding:36px 0;border-bottom:1px solid var(--line)}
+h2{font-size:24px;margin:0 0 16px}
+p{margin:0 0 14px}
+pre{background:var(--code);padding:14px 16px;border-radius:8px;overflow-x:auto;font:14px/1.5 ui-monospace,Consolas,monospace;margin:0 0 14px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+.tbl{overflow-x:auto;margin:0 0 14px}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--card)}
+th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:14px}
+th.us,td.us{background:var(--accent-soft)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.y{color:var(--accent);font-weight:700}.n{color:var(--bad);font-weight:700}
+.bars{display:grid;gap:22px}
+.bar-group h3{font-size:15px;margin:0 0 8px;font-weight:600}
+.row{display:grid;grid-template-columns:96px 1fr 64px;gap:10px;align-items:center;font-size:14px;margin:4px 0}
+.track{height:16px;background:var(--code);border-radius:4px;overflow:hidden}
+.fill{height:100%;background:var(--bar2)}
+.fill.us{background:var(--accent)}
+.row .v{text-align:right;font-variant-numeric:tabular-nums}
+ol{padding-left:22px}li{margin-bottom:8px}
+.note{color:var(--muted);font-size:14px}
+footer{padding:28px 0 48px;color:var(--muted);font-size:14px}
+[data-l="zh"]{display:none}
+body.zh [data-l="zh"]{display:revert}
+body.zh [data-l="en"]{display:none}
+@media (max-width:560px){h1{font-size:32px}.lead{font-size:17px}.row{grid-template-columns:80px 1fr 54px}.lang{float:none;margin-bottom:12px}}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap">
+  <div class="lang"><button id="b-en" class="on">English</button> <button id="b-zh">中文</button></div>
+  <h1>ivfereg</h1>
+  <p class="lead" data-l="en">IV regression with high-dimensional fixed effects for Stata. Fixed effects absorbed by <code>fereg</code>; slopes, standard errors and every diagnostic identical to <code>ivreghdfe</code>; a constant term and both stages saved, as in <code>ivreghdfe2</code>.</p>
+  <p class="lead" data-l="zh">Stata 高维固定效应 IV 回归。固定效应由 <code>fereg</code> 吸收；系数、标准误和全部诊断统计量与 <code>ivreghdfe</code> 一致；并像 <code>ivreghdfe2</code> 一样报告常数项、保存两阶段结果。</p>
+  <div class="links">
+    <a href="https://github.com/codefoxs/ivfereg">GitHub</a>
+    <a href="https://github.com/codefoxs/ivfereg/blob/main/README.md">README</a>
+    <a href="https://github.com/codefoxs/ivfereg/blob/main/README_zh.md">中文 README</a>
+  </div>
+</div>
+</header>
+
+<main class="wrap">
+<section>
+  <h2 data-l="en">Install</h2><h2 data-l="zh">安装</h2>
+<pre>* dependencies
+net install fereg, from("https://raw.githubusercontent.com/johannes-schmieder/fereg/v0.6.8/") replace
+ssc install ivreg2, replace
+ssc install ranktest, replace
+
+* ivfereg
+cap ado uninstall ivfereg
+net install ivfereg, from("https://raw.githubusercontent.com/codefoxs/ivfereg/main/") replace</pre>
+  <p class="note" data-l="en">Restart Stata after installing or updating <code>fereg</code> so the new native plugin is loaded.</p>
+  <p class="note" data-l="zh">安装或更新 <code>fereg</code> 后需重启 Stata，以载入新的原生插件。</p>
+<pre>webuse nlswork, clear
+ivfereg ln_wage age tenure (ttl_exp = hours union), absorb(idcode year) ///
+    cluster(idcode) store(m)
+esttab m_first m_second</pre>
+</section>
+
+<section>
+  <h2 data-l="en">Features compared</h2><h2 data-l="zh">功能比较</h2>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>ivreg2</th><th>ivreghdfe</th><th>ivreghdfe2</th><th class="us">ivfereg</th></tr></thead>
+    <tbody>
+      <tr><td><span data-l="en">Fixed effects</span><span data-l="zh">固定效应处理</span></td><td><span data-l="en">dummies / <code>partial()</code></span><span data-l="zh">虚拟变量／<code>partial()</code></span></td><td>reghdfe (Mata)</td><td>reghdfe (Mata)</td><td class="us"><b>fereg (Rust)</b></td></tr>
+      <tr><td><span data-l="en">Full ivreg2 diagnostics</span><span data-l="zh">ivreg2 全套诊断</span></td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="us y">✓</td></tr>
+      <tr><td><span data-l="en">Constant with absorbed FE</span><span data-l="zh">吸收固定效应后报告常数项</span></td><td>–</td><td class="n">✗</td><td class="y">✓</td><td class="us y">✓</td></tr>
+      <tr><td><span data-l="en">First stage saved</span><span data-l="zh">保存第一阶段</span></td><td class="n">✗</td><td class="n">✗</td><td class="y">✓</td><td class="us y">✓</td></tr>
+      <tr><td><span data-l="en">Summary block</span><span data-l="zh">结果摘要</span></td><td class="n">✗</td><td class="n">✗</td><td class="y">✓</td><td class="us y">✓</td></tr>
+      <tr><td><span data-l="en">Singletons, nested-FE dof</span><span data-l="zh">剔除单例、嵌套自由度</span></td><td>–</td><td class="y">✓</td><td class="y">✓</td><td class="us y">✓</td></tr>
+      <tr><td><span data-l="en"><code>gmm2s</code>, FE nested in cluster</span><span data-l="zh"><code>gmm2s</code> 且固定效应嵌套于聚类</span></td><td>–</td><td><span data-l="en">✓ no <code>_cons</code></span><span data-l="zh">✓ 无 <code>_cons</code></span></td><td class="n">✗ r(506)</td><td class="us"><span data-l="en">✓ no <code>_cons</code></span><span data-l="zh">✓ 无 <code>_cons</code></span></td></tr>
+      <tr><td><span data-l="en"><code>partial()</code>, factor variables</span><span data-l="zh"><code>partial()</code>、因子变量</span></td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="us n">✗</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2 data-l="en">Speed</h2><h2 data-l="zh">速度</h2>
+  <p class="note" data-l="en">Simulated data, <code>cluster(firm)</code>, <code>tolerance(1e-10)</code>, seconds; one Windows machine, fereg 0.6.8, 14 threads. Bars are scaled within each panel.</p>
+  <p class="note" data-l="zh">模拟数据，<code>cluster(firm)</code>、<code>tolerance(1e-10)</code>，单位秒；同一台 Windows 电脑，fereg 0.6.8、14 线程。每组内按最大值缩放。</p>
+  <div class="bars" id="bars"></div>
+  <p data-l="en" style="margin-top:20px"><code>ivfereg</code> is 3–4× faster than <code>ivreghdfe2</code> and close to <code>ivreghdfe</code>. At 3M observations absorbing the fixed effects takes 5.4 of 22.6 seconds; the rest is <code>ivreg2</code> computing the VCE and diagnostics.</p>
+  <p data-l="zh" style="margin-top:20px"><code>ivfereg</code> 比 <code>ivreghdfe2</code> 快 3–4 倍，与 <code>ivreghdfe</code> 接近。300 万观测时吸收固定效应只用 5.4 秒（共 22.6 秒），其余时间花在 <code>ivreg2</code> 计算 VCE 与诊断统计量上。</p>
+</section>
+
+<section>
+  <h2 data-l="en">How it works</h2><h2 data-l="zh">实现</h2>
+  <ol data-l="en">
+    <li>Each variable is residualised with <code>fereg v, absorb() residuals()</code>. The first call carries weights and clusters, fixing the sample after singleton removal and the absorbed dof the way reghdfe counts them.</li>
+    <li><code>ivreg2 ..., noconstant small sdofminus(df_a)</code> on the demeaned data, which is what <code>ivreghdfe</code> runs internally. Slopes, VCE and diagnostics come from here.</li>
+    <li>Means are added back and <code>ivreg2</code> runs once more with a constant. Slopes are checked to be unchanged and the variance ratio to be a single scalar, which then scales the <code>_cons</code> row.</li>
+    <li>First stages are estimated with <code>fereg</code> and can be stored.</li>
+  </ol>
+  <ol data-l="zh">
+    <li>每个变量用 <code>fereg v, absorb() residuals()</code> 去掉固定效应。第一次调用带权重与聚类变量，确定剔除单例后的样本，并按 reghdfe 口径计算吸收自由度。</li>
+    <li>在去均值数据上运行 <code>ivreg2 ..., noconstant small sdofminus(df_a)</code>，即 <code>ivreghdfe</code> 的内部做法；系数、VCE 和诊断统计量都取自这一步。</li>
+    <li>加回均值后带常数再跑一次 <code>ivreg2</code>，核验斜率不变、方差比为同一常数，再用该比例校正 <code>_cons</code> 行。</li>
+    <li>第一阶段用 <code>fereg</code> 估计，可保存。</li>
+  </ol>
+</section>
+
+<section>
+  <h2 data-l="en">Validation</h2><h2 data-l="zh">验证</h2>
+  <p data-l="en">50 checks against <code>ivreghdfe2</code> / <code>ivreghdfe</code> on <code>webuse nlswork</code>: five VCE types, aw/pw/fw weights, LIML, GMM2S, two endogenous regressors, <code>noconstant</code>, time-series operators, three sets of fixed effects, residuals and the first stage. Every <code>e(b)</code>, <code>e(V)</code> and scalar agrees to a relative difference below 1e-8, under fereg 0.5.0 and 0.6.8.</p>
+  <p data-l="zh">在 <code>webuse nlswork</code> 上与 <code>ivreghdfe2</code>／<code>ivreghdfe</code> 对比 50 项：五种 VCE、aw/pw/fw 权重、LIML、GMM2S、两个内生变量、<code>noconstant</code>、时间序列算子、三组固定效应、残差与第一阶段。全部 <code>e(b)</code>、<code>e(V)</code> 与标量的相对差均低于 1e-8，fereg 0.5.0 与 0.6.8 下均通过。</p>
+</section>
+</main>
+
+<footer class="wrap">MIT License · <a href="https://github.com/codefoxs/ivfereg" style="color:var(--accent)">codefoxs/ivfereg</a> · v0.1.0</footer>
+
+<script>
+const data=[
+ {en:"50k obs, 500 firms, absorb(firm year)",zh:"5 万观测、500 企业，absorb(firm year)",v:[["ivreg2",14.80],["ivreghdfe",0.50],["ivreghdfe2",0.93],["ivfereg",0.42]]},
+ {en:"1M obs, 50k firms, absorb(firm year)",zh:"100 万观测、5 万企业，absorb(firm year)",v:[["ivreghdfe",5.00],["ivreghdfe2",17.34],["ivfereg",6.17]]},
+ {en:"3M obs, 200k firms, absorb(firm year ind#year)",zh:"300 万观测、20 万企业，absorb(firm year ind#year)",v:[["ivreghdfe",18.88],["ivreghdfe2",92.81],["ivfereg",22.55]]}
+];
+const box=document.getElementById("bars");
+for(const g of data){
+  const max=Math.max(...g.v.map(x=>x[1]));
+  const d=document.createElement("div");d.className="bar-group";
+  let h=`<h3><span data-l="en">${g.en}</span><span data-l="zh">${g.zh}</span></h3>`;
+  for(const [n,t] of g.v){
+    h+=`<div class="row"><code>${n}</code><div class="track"><div class="fill${n==="ivfereg"?" us":""}" style="width:${(t/max*100).toFixed(1)}%"></div></div><span class="v">${t.toFixed(2)} s</span></div>`;
+  }
+  d.innerHTML=h;box.appendChild(d);
+}
+function setLang(l){
+  document.body.classList.toggle("zh",l==="zh");
+  document.documentElement.lang=l==="zh"?"zh-CN":"en";
+  document.getElementById("b-en").classList.toggle("on",l!=="zh");
+  document.getElementById("b-zh").classList.toggle("on",l==="zh");
+  try{localStorage.setItem("lang",l)}catch(e){}
+}
+document.getElementById("b-en").onclick=()=>setLang("en");
+document.getElementById("b-zh").onclick=()=>setLang("zh");
+let init="en";
+try{init=localStorage.getItem("lang")||((navigator.language||"").startsWith("zh")?"zh":"en")}catch(e){}
+setLang(init);
+</script>
+</body>
+</html>
